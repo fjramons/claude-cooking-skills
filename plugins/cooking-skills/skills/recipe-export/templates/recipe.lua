@@ -185,6 +185,21 @@ local function is_source_para(b)
 end
 
 -- **Raciones:** 2 | **Tiempo:** 1 h  ->  { {key=Inlines, value=Inlines}, ... }
+-- A title or a metadata value never leaves a one-letter word ("y", "o", "a", "e", "u", "&") at
+-- the end of a line ("calor arriba y / abajo"): the space after it does not break.
+local function glue_short_words(inl)
+  local out = pandoc.Inlines({})
+  for i, el in ipairs(inl) do
+    local prev = inl[i - 1]
+    if el.t == "Space" and prev and prev.t == "Str" and utf8.len(prev.text) == 1
+        and prev.text:match("^[%a&]$") then
+      el = pandoc.Str("\u{00A0}")
+    end
+    out:insert(el)
+  end
+  return out
+end
+
 local function parse_meta(b)
   if b.t ~= "Para" and b.t ~= "Plain" then return nil end
   local first = b.content[1]
@@ -313,7 +328,10 @@ local function parse(doc)
       local m = parse_meta(b)
       local tags = not m and parse_tags(b)
       if m then
-        for _, p in ipairs(m) do table.insert(r.meta, p); table.insert(sample, stringify(p.key)) end
+        for _, p in ipairs(m) do
+          p.value = glue_short_words(p.value)
+          table.insert(r.meta, p); table.insert(sample, stringify(p.key))
+        end
       elseif tags then
         for _, p in ipairs(tags) do table.insert(r.meta, p) end
       elseif is_source_para(b) or (#r.intro == 0 and is_byline_para(b)) then
@@ -568,7 +586,16 @@ local function keep_steps_with_photos(blocks)
           for _, b in ipairs(item) do
             if not seen and has_image({ b }) then
               seen = true
-              if #before > 0 then out:insert(styled("Step With Photo", before)) end
+              if #before > 0 then
+                -- its notes ("Step Note") are kept with the photo too
+                before = before:walk({ Div = function(d)
+                  if d.attributes["custom-style"] == "Step Note" then
+                    d.attributes["custom-style"] = "Step Note With Photo"
+                    return d
+                  end
+                end })
+                out:insert(styled("Step With Photo", before))
+              end
               out:insert(b)
             elseif seen then out:insert(b) else before:insert(b) end
           end
@@ -608,7 +635,10 @@ local function docx_typography(inl)
   for i, el in ipairs(inl) do
     if el.t == "Str" then
       local t = strip_emoji(el.text)
-      for _ = 1, 3 do t = t:gsub("(%d)%-(%d)", "%1–%2") end
+      -- a range is two numbers ("8-10"); a chain like the ratio "1-2-3" keeps its hyphens
+      if not t:match("%d%-%d+%-%d") then t = t:gsub("(%d)%-(%d)", "%1–%2") end
+      -- a word joiner after the en dash: Word would break "3–" / "4 minutos" there otherwise
+      t = t:gsub("(%d)–(%d)", "%1–\u{2060}%2")
       el = pandoc.Str(t)
     elseif el.t == "Space" then
       local prev, nxt = inl[i - 1], inl[i + 1]
@@ -617,56 +647,204 @@ local function docx_typography(inl)
         el = pandoc.Str(NBSP)
       elseif (nxt and nxt.t == "Str" and DASHES[nxt.text]) or (prev and prev.t == "Str" and DASHES[prev.text]) then
         el = pandoc.Str(NBSP)
+      elseif prev and prev.t == "Str" and (prev.text:match("≈$") or prev.text:match("=$"))
+        and nxt and nxt.t == "Str" and nxt.text:match("^%d") then
+        el = pandoc.Str(NBSP)   -- "≈ 270 g": the sign stays with its number, as in the PDF
       end
     end
     out:insert(el)
   end
+  -- an emoji dropped from "MUNDO 😱 — Pastelería" leaves an empty word between two spaces
+  local clean = pandoc.Inlines({})
+  for _, el in ipairs(out) do
+    local blank = el.t == "Space" or (el.t == "Str" and el.text == NBSP)
+    local last = clean[#clean]
+    if el.t == "Str" and el.text == "" then
+      -- skip it
+    elseif blank and last and (last.t == "Space" or (last.t == "Str" and last.text == NBSP)) then
+      if el.t == "Str" then clean[#clean] = el end   -- keep the no-break one
+    else
+      clean:insert(el)
+    end
+  end
+  out = clean
   return out
 end
 
 -- Ingredient sub-bullets ("Mejor de variedad agria") become "Ingredient Note" paragraphs:
 -- smaller and greyer, aligned with the ingredient text, on the same tint, so they never read as
--- another ingredient. A "Verduras:" item keeps its list: those are ingredients of a group.
-local function ingredient_notes(blocks)
-  for _, b in ipairs(blocks) do
-    if b.t == "BulletList" or b.t == "OrderedList" then
-      for i, item in ipairs(b.content) do
-        local head = item[1] and stringify(item[1]) or ""
-        if not head:match(":%s*$") then
-          local out = pandoc.Blocks({})
-          for _, x in ipairs(item) do
-            if x.t == "BulletList" then
-              local notes = pandoc.Blocks({})
-              for _, sub in ipairs(x.content) do notes:extend(sub) end
-              out:insert(styled("Ingredient Note", notes))
-            else
-              out:insert(x)
-            end
+-- another ingredient. A group - a "### Para el caldo" heading, or a "Verduras:" item with its own
+-- list - becomes an "Ingredient Group" title followed by its ingredients as first-level items,
+-- the same reading as the PDF (a nested list would print Word's second-level "o" bullets).
+local function is_group_item(item)
+  local first = item[1]
+  if not first or not (first.t == "Plain" or first.t == "Para") then return false end
+  if not stringify(first):match(":%s*$") then return false end
+  for k = 2, #item do
+    if not (item[k].t == "BulletList" or item[k].t == "OrderedList") then return false end
+  end
+  return #item > 1
+end
+
+local function with_notes(item)
+  local out = pandoc.Blocks({})
+  for _, x in ipairs(item) do
+    if x.t == "BulletList" then
+      -- "– Mejor de variedad agria", as in the PDF: a tab takes the dash to the ingredient's
+      -- text (a tab stop of "Ingredient Note"); export_recipe.py hangs its later lines after it
+      local notes = pandoc.Blocks({})
+      for _, sub in ipairs(x.content) do
+        for j, sb in ipairs(sub) do
+          if j == 1 and (sb.t == "Para" or sb.t == "Plain") then
+            local inl = pandoc.Inlines({ pandoc.RawInline("openxml", "<w:r><w:tab/></w:r>"),
+              pandoc.Str("–"), pandoc.Space() })
+            inl:extend(sb.content)
+            notes:insert(pandoc.Para(inl))
+          else
+            notes:insert(sb)
           end
-          b.content[i] = out
         end
       end
+      out:insert(styled("Ingredient Note", notes))
+    else
+      out:insert(x)
     end
   end
-  return blocks
+  return out
+end
+
+local function ingredient_notes(blocks)
+  local out = pandoc.Blocks({})
+  for _, b in ipairs(blocks) do
+    if b.t == "Header" then
+      out:insert(styled("Ingredient Group", { pandoc.Para(b.content) }))
+    elseif b.t == "BulletList" or b.t == "OrderedList" then
+      local run = {}
+      local function flush()
+        if #run > 0 then out:insert(pandoc.BulletList(run)); run = {} end
+      end
+      for _, item in ipairs(b.content) do
+        if is_group_item(item) then
+          flush()
+          out:insert(styled("Ingredient Group", { pandoc.Para(item[1].content) }))
+          for k = 2, #item do
+            for _, sub in ipairs(item[k].content) do table.insert(run, with_notes(sub)) end
+          end
+          flush()
+        else
+          table.insert(run, with_notes(item))
+        end
+      end
+      flush()
+    else
+      out:insert(b)
+    end
+  end
+  return out
+end
+
+-- Sub-bullets of a step ("Si hace falta añadir agua...") become "Step Note" paragraphs behind a
+-- dash, smaller and greyer, as in the PDF, instead of a nested list with Word's "o" bullets.
+local function step_notes(blocks)
+  return blocks:walk({
+    OrderedList = function(ol)
+      for i, item in ipairs(ol.content) do
+        local out = pandoc.Blocks({})
+        local text, noted = pandoc.Blocks({}), false
+        for _, x in ipairs(item) do
+          if x.t == "BulletList" then
+            if not noted then
+              -- the step's text stays on the page of its notes ("Step With Photo" = kept with next)
+              out:insert(styled("Step With Photo", text)); noted = true
+            end
+            for _, sub in ipairs(x.content) do
+              local paras = pandoc.Blocks({})
+              for j, sb in ipairs(sub) do
+                if j == 1 and (sb.t == "Para" or sb.t == "Plain") then
+                  local inl = pandoc.Inlines({ pandoc.Str("–"), pandoc.Space() })
+                  inl:extend(sb.content)
+                  paras:insert(pandoc.Para(inl))
+                else
+                  paras:insert(sb)
+                end
+              end
+              out:insert(styled("Step Note", paras))
+            end
+          elseif noted then
+            out:insert(x)
+          else
+            text:insert(x)
+          end
+        end
+        if not noted then out:extend(text) end
+        ol.content[i] = out
+      end
+      return ol
+    end,
+  })
 end
 
 local function to_docx(r)
   local out = pandoc.Blocks({})
-  out:insert(pandoc.Header(1, r.title))
-  if #r.source > 0 then out:insert(styled("Recipe Source", r.source)) end
+  out:insert(pandoc.Header(1, glue_short_words(r.title)))
+  if #r.source > 0 then
+    -- the style is italic already: an *emphasis* inside it would toggle back to roman in Word
+    local src = pandoc.Blocks(r.source):walk({ Emph = function(e) return e.content end })
+    -- its lines (video, full recipe, date) read as one block, as in the PDF: one paragraph with
+    -- line breaks, so the space after the style comes once, under the last line
+    local lines, simple = pandoc.Inlines({}), true
+    for k, b in ipairs(src) do
+      if b.t ~= "Para" and b.t ~= "Plain" then simple = false break end
+      if k > 1 then lines:insert(pandoc.LineBreak()) end
+      lines:extend(b.content)
+    end
+    if simple and #src > 1 then src = pandoc.Blocks({ pandoc.Para(lines) }) end
+    out:insert(styled("Recipe Source", src))
+  end
   if #r.meta > 0 then
-    local inl = pandoc.Inlines({})
-    for i, p in ipairs(r.meta) do
-      if i > 1 then inl:extend({ pandoc.Space(), pandoc.Str("·"), pandoc.Space() }) end
+    -- the data card of the PDF: one column per datum, the label over its value, in a table whose
+    -- look (two accent rules, no inner lines) is the "Table" style of reference.docx
+    local cells, aligns, labels, values = {}, {}, {}, {}
+    for _, p in ipairs(r.meta) do
+      -- one cell per datum, the label right over its value (two rows would put the cell
+      -- margins between them)
+      local cell = pandoc.Blocks({})
       if p.key then
         -- a named character style, not direct bold: the look stays in reference.docx
-        inl:insert(pandoc.Span(p.key, { ["custom-style"] = "Recipe Meta Label" }))
-        inl:insert(pandoc.Space())
+        cell:insert(styled("Recipe Meta", { pandoc.Para({ pandoc.Span(p.key,
+          { ["custom-style"] = "Recipe Meta Label" }) }) }))
       end
-      inl:extend(p.value)
+      cell:insert(styled("Recipe Meta", { pandoc.Para(p.value) }))
+      table.insert(cells, cell)
+      table.insert(aligns, pandoc.AlignLeft)
+      -- widths in units of about 4 pt: a value's character counts 1.2, a label's 1.6 (tracked
+      -- small caps, so it never breaks)
+      table.insert(labels, (utf8.len(p.key and stringify(p.key) or "") or 0) * 1.6)
+      table.insert(values, (utf8.len(stringify(p.value)) or 0) * 1.2)
     end
-    out:insert(styled("Recipe Meta", { pandoc.Para(inl) }))
+    -- each column as wide as its content wants while the card fits the line (391 pt, about 100
+    -- units of Cambria; 92 to be safe), +4 for the cell's margin; if it does not fit, the longest values are
+    -- capped (the lowest cap that fits, never under 12) so they wrap instead of starving the
+    -- short columns (equal columns wrapped a long value into three lines next to a short "4")
+    local function widths_with(cap)
+      local w, total = {}, 0
+      for k = 1, #values do
+        w[k] = math.max(labels[k], math.min(values[k], cap), 6) + 4
+        total = total + w[k]
+      end
+      return w, total
+    end
+    local budget, cap = 92, 0
+    for k = 1, #values do cap = math.max(cap, values[k]) end
+    local widths, total = widths_with(cap)
+    while total > budget and cap > 12 do
+      cap = cap - 1
+      widths, total = widths_with(cap)
+    end
+    for k, w in ipairs(widths) do widths[k] = w / total end
+    local rows = { cells }
+    out:insert(pandoc.utils.from_simple_table(
+      pandoc.SimpleTable({}, aligns, widths, {}, rows)))
   end
   if #r.intro > 0 then out:insert(styled("Recipe Intro", docx_tag_blocks(r.intro))) end
   for _, s in ipairs(r.sections) do
@@ -678,7 +856,7 @@ local function to_docx(r)
       -- as paragraphs they take the section's style (spacing comes from that style)
       body = body:walk({ Plain = function(p) return pandoc.Para(p.content) end })
     end
-    if s.kind == "steps" then body = keep_steps_with_photos(body) end
+    if s.kind == "steps" then body = keep_steps_with_photos(step_notes(body)) end
     if s.kind == "ingredients" then body = ingredient_notes(body) end
     out:extend(docx_tag_blocks(body, SECTION_STYLE[s.kind]))
   end

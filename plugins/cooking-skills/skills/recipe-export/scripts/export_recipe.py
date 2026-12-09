@@ -35,7 +35,31 @@ HERE = Path(__file__).resolve().parent
 DEFAULT_TEMPLATES = HERE.parent / "templates"
 MIN_PANDOC = (3, 1, 2)   # first pandoc with a Typst writer usable as PDF engine
 MIN_TYPST = (0, 12, 0)
+# the short rule under a divider's name ("Section Rule" in reference.docx)
+SECTION_RULE_DOCX = '<w:p><w:pPr><w:pStyle w:val="SectionRule" /></w:pPr></w:p>'
 PAGE_BREAK_DOCX = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>'
+# where a book's body starts: book_sections turns it into a section break (cover and contents have
+# no folio; the body is numbered from 1, as in the PDF)
+BOOK_BODY_DOCX = '<w:p><w:r><w:t>@@recipe-export-book-body@@</w:t></w:r></w:p>'
+# between the units of a book's body (a divider page, a recipe): each unit is its own Word section,
+# so a divider prints no folio and a recipe's later pages carry its title as running head
+SECTION_DOCX = '<w:p><w:r><w:t>@@recipe-export-section:{kind}@@</w:t></w:r></w:p>'
+_W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+# extra parts of a book: (part name, relationship id, relationship type, XML)
+BOOK_PARTS = {
+    "empty-footer": ("word/footer-recipe-export-empty.xml", "rIdRecipeExportEmptyFooter", "footer",
+                     f'{_XML}<w:ftr {_W}><w:p /></w:ftr>'),
+    "empty-header": ("word/header-recipe-export-empty.xml", "rIdRecipeExportEmptyHeader", "header",
+                     f'{_XML}<w:hdr {_W}><w:p /></w:hdr>'),
+    # the running head: the current recipe's title (STYLEREF), in the reference's "Header" style
+    "running-header": ("word/header-recipe-export-title.xml", "rIdRecipeExportTitleHeader", "header",
+                       f'{_XML}<w:hdr {_W}><w:p><w:pPr><w:pStyle w:val="Header" /></w:pPr>'
+                       '<w:r><w:fldChar w:fldCharType="begin" /></w:r>'
+                       '<w:r><w:instrText xml:space="preserve"> STYLEREF "Heading 1" </w:instrText></w:r>'
+                       '<w:r><w:fldChar w:fldCharType="separate" /></w:r><w:r><w:t></w:t></w:r>'
+                       '<w:r><w:fldChar w:fldCharType="end" /></w:r></w:p></w:hdr>'),
+}
 
 
 def result(ok: bool, payload: dict, code: int = 0):
@@ -168,46 +192,210 @@ def xml_escape(s: str) -> str:
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
-def fill_toc(docx: Path, entries: list, sections: bool):
+def fill_toc(xml: str, entries: list, sections: bool):
     """Write the book's table of contents into the TOC field pandoc leaves empty.
 
     pandoc writes the field with no result and w:dirty="true", so only Word fills it (on open). We
     put one line per entry (section or recipe, linked to its bookmark, without page numbers) as
     the field's result, so LibreOffice, ONLYOFFICE, previews and phones show a real contents page;
-    the field stays dirty, so Word still rebuilds it with page numbers. With sections the field
-    takes its entries from the styles "Section Title" (level 1) and "Heading 1" (level 2).
+    the field stays dirty, so Word still rebuilds it with page numbers. The field takes its
+    entries from the TC fields build_docx puts in each divider (level 1) and recipe title
+    (level 2): a style list (TOC \\t "Heading 1,2") is read with the reader's list separator,
+    ";" in a Spanish Word, which would rebuild an empty contents.
+    Returns (xml, found).
     """
+    m = re.search(r'<w:p><w:r><w:fldChar w:fldCharType="begin"([^>]*)/>'
+                  r'<w:instrText xml:space="preserve">(TOC [^<]*)</w:instrText>'
+                  r'<w:fldChar w:fldCharType="separate" /><w:fldChar w:fldCharType="end" /></w:r></w:p>', xml)
+    if not m:
+        return xml, False
+    # \\n "1-1": sections (level 1) without page number, as in the PDF (a divider prints no folio)
+    instr = 'TOC \\f \\l &quot;1-2&quot; \\n &quot;1-1&quot; \\h \\z'
+    start = (f'<w:r><w:fldChar w:fldCharType="begin"{m.group(1)}/>'
+             f'<w:instrText xml:space="preserve">{instr}</w:instrText>'
+             f'<w:fldChar w:fldCharType="separate" /></w:r>')
+    lines = []
+    # pandoc renames bookmarks (a hash of the id): take them from the recipe titles, in order
+    marks = re.findall(r'<w:pStyle w:val="Heading1" /></w:pPr><w:bookmarkStart w:id="\d+" w:name="([^"]+)"', xml)
+    n = 0
+    for level, text, anchor in entries:
+        if anchor:
+            anchor = marks[n] if n < len(marks) else ""
+            n += 1
+        run = f'<w:r><w:t xml:space="preserve">{xml_escape(text)}</w:t></w:r>'
+        if anchor:
+            run = f'<w:hyperlink w:anchor="{anchor}" w:history="1">{run}</w:hyperlink>'
+        # the field starts in the first entry's paragraph: no blank line above the contents
+        lines.append(f'<w:p><w:pPr><w:pStyle w:val="TOC{level}" /></w:pPr>{"" if lines else start}{run}</w:p>')
+    if not lines:
+        lines.append(f'<w:p>{start}</w:p>')
+    lines.append('<w:p><w:r><w:fldChar w:fldCharType="end" /></w:r></w:p>')
+    return xml[:m.start()] + "".join(lines) + xml[m.end():], True
+
+
+def _sect_insert(sect: str, element: str, before: str) -> str:
+    """Put element into a w:sectPr before the first child named in before (schema order)."""
+    m = re.search(r'<w:(%s)\b' % before, sect)
+    return sect[:m.start()] + element + sect[m.start():] if m else sect.replace('</w:sectPr>', element + '</w:sectPr>')
+
+
+def book_sections(xml: str, sections: bool):
+    """Turn the book's markers into section breaks, so page numbers and running heads follow the PDF.
+
+    BOOK_BODY_DOCX ends a first section (cover and contents) with no header or footer. Every
+    SECTION_DOCX marker ends one unit of the body, a divider page or a recipe, as its own section:
+    a divider prints neither head nor folio; a recipe prints its folio on every page and, from its
+    second page on, its title as running head (titlePg: the first page has its own empty header).
+    The first recipe is page 1 (with sections the first divider, which prints no folio, is page 0).
+    Returns (xml, used): the BOOK_PARTS the sections refer to.
+    """
+    final = re.search(r'<w:sectPr\b[^>]*>(?:(?!<w:sectPr\b).)*?</w:sectPr>(?=\s*</w:body>)', xml, re.S)
+    if not final or BOOK_BODY_DOCX not in xml:
+        return xml, []
+    folio = re.search(r'<w:footerReference\b[^>]*w:type="default"[^>]*r:id="([^"]+)"', final.group(0))
+    folio = folio.group(1) if folio else BOOK_PARTS["empty-footer"][1]
+    base = re.sub(r'<w:((header|footer)Reference|pgNumType|titlePg)\b[^>]*/>', '', final.group(0))
+    rid = {k: v[1] for k, v in BOOK_PARTS.items()}
+
+    def sect(kind: str, restart: bool) -> str:
+        if kind == "divider":
+            refs = (("header", "first", rid["empty-header"]), ("header", "default", rid["empty-header"]),
+                    ("footer", "first", rid["empty-footer"]), ("footer", "default", folio))
+        else:
+            refs = (("header", "first", rid["empty-header"]), ("header", "default", rid["running-header"]),
+                    ("footer", "first", folio), ("footer", "default", folio))
+        el = "".join(f'<w:{t}Reference w:type="{ty}" r:id="{r}" />' for t, ty, r in refs)
+        s = re.sub(r'(<w:sectPr\b[^>]*>)', lambda m: m.group(1) + el, base, count=1)
+        if restart:
+            s = _sect_insert(s, f'<w:pgNumType w:start="{0 if sections else 1}" />',
+                             'cols|formProt|vAlign|noEndnote|titlePg|textDirection|bidi|rtlGutter|docGrid')
+        return _sect_insert(s, '<w:titlePg />', 'textDirection|bidi|rtlGutter|docGrid')
+
+    marker = re.compile(re.escape(SECTION_DOCX).replace(re.escape("{kind}"), "(divider|recipe)"))
+    n = [0]
+
+    def unit(m):
+        n[0] += 1
+        return f'<w:p><w:pPr>{sect(m.group(1), restart=n[0] == 1)}</w:pPr></w:p>'
+    xml = marker.sub(unit, xml)
+    final = re.search(r'<w:sectPr\b[^>]*>(?:(?!<w:sectPr\b).)*?</w:sectPr>(?=\s*</w:body>)', xml, re.S)
+    xml = xml[:final.start()] + sect("recipe", restart=n[0] == 0) + xml[final.end():]
+    cover = re.sub(r'<w:titlePg\b[^>]*/>', '', base)
+    xml = xml.replace(BOOK_BODY_DOCX, f'<w:p><w:pPr>{cover}</w:pPr></w:p>')
+    return xml, list(BOOK_PARTS)
+
+
+def tc_field(text: str, level: int) -> dict:
+    """A contents entry (TC field, hidden) for the book's TOC field, as a pandoc raw inline."""
+    text = xml_escape(text.replace('"', "\u201d"))
+    return {"t": "RawInline", "c": ["openxml", (
+        '<w:r><w:fldChar w:fldCharType="begin" /></w:r>'
+        f'<w:r><w:instrText xml:space="preserve"> TC &quot;{text}&quot; \\l {level} </w:instrText></w:r>'
+        '<w:r><w:fldChar w:fldCharType="end" /></w:r>')]}
+
+
+def picture_descriptions(xml: str) -> str:
+    """pandoc puts the picture's file path (absolute: recipe.lua makes it so) in pic:cNvPr/@descr;
+    a shared .docx would carry a private folder name and screen readers would read it out. Use
+    the picture's alt text there instead, which pandoc already puts in the drawing's wp:docPr."""
+    def one(m):
+        alt = re.search(r'<wp:docPr\b[^>]*\bdescr="([^"]*)"', m.group(0))
+        return re.sub(r'(<pic:cNvPr\b[^>]*\bdescr=")[^"]*(")',
+                      lambda c: c.group(1) + (alt.group(1) if alt else "") + c.group(2), m.group(0))
+    return re.sub(r'<w:drawing>.*?</w:drawing>', one, xml, flags=re.S)
+
+
+# width of the "– " that opens a step note (twips): its later lines hang after the dash
+STEP_NOTE_HANG = 170
+
+
+def step_note_hang(xml: str) -> str:
+    """pandoc indents the paragraphs inside a list item with a direct w:ind (it overrides any
+    style); a step note's later lines should hang after its dash, as in the PDF."""
+    xml = re.sub(r'<w:pStyle w:val="(StepNote(?:WithPhoto)?)" /><w:ind w:left="(\d+)" w:firstLine="0" />',
+                 lambda m: (f'<w:pStyle w:val="{m.group(1)}" /><w:ind w:left="{int(m.group(2)) + STEP_NOTE_HANG}" '
+                            f'w:hanging="{STEP_NOTE_HANG}" />'), xml)
+    # an ingredient note starts at the bullets (its tint reaches the margin), tabs to the
+    # ingredient's text for its dash, and hangs its later lines after the dash
+    return re.sub(r'<w:pStyle w:val="IngredientNote" /><w:ind w:left="(\d+)" w:firstLine="0" />',
+                  lambda m: (f'<w:pStyle w:val="IngredientNote" /><w:ind w:left="{int(m.group(1)) + STEP_NOTE_HANG}" '
+                             f'w:hanging="{STEP_NOTE_HANG + 360}" />'), xml)
+
+
+def accent_list_markers(numbering: str, styles: str) -> str:
+    """Bullets and step numbers in the accent, as in the PDF. pandoc writes its own numbering.xml
+    (the reference's is not used for lists), so the colour is taken from the reference's
+    Heading 2 (the section titles) and put on every list level."""
+    m = re.search(r'w:styleId="Heading2"(?:(?!</w:style>).)*?<w:color w:val="([0-9A-Fa-f]{6})"', styles, re.S)
+    if not m:
+        return numbering
+    color = f'<w:color w:val="{m.group(1)}" />'
+
+    def level(lv):
+        x = re.sub(r'<w:color\b[^>]*/>', '', lv.group(0))
+        rpr = re.search(r'<w:rPr>(.*?)</w:rPr>', x, re.S)
+        if not rpr:   # rPr is the last child of a level
+            return x.replace('</w:lvl>', f'<w:rPr>{color}</w:rPr></w:lvl>')
+        # keep what is there (bullets name the Symbol font); w:color goes before these, by schema
+        inner = rpr.group(1)
+        k = re.search(r'<w:(spacing|w|kern|position|sz|szCs|highlight|u|effect|bdr|shd|fitText|vertAlign'
+                      r'|rtl|cs|em|lang|eastAsianLayout|specVanish|oMath)\b', inner)
+        inner = inner[:k.start()] + color + inner[k.start():] if k else inner + color
+        return x[:rpr.start(1)] + inner + x[rpr.end(1):]
+    return re.sub(r'<w:lvl\b.*?</w:lvl>', level, numbering, flags=re.S)
+
+
+def finish_docx(docx: Path, mode: str, entries: list, sections: bool) -> bool:
+    """Everything pandoc cannot do, in one pass over the parts: coloured list markers; for a book
+    the contents, the section breaks and the outline levels. Returns False if a book's contents
+    field was not found."""
     import zipfile
     tmp = docx.with_name(docx.name + ".tmp")
+    found = True
     with zipfile.ZipFile(docx) as zi:
-        xml = zi.read("word/document.xml").decode("utf-8")
-        m = re.search(r'<w:p><w:r><w:fldChar w:fldCharType="begin"([^>]*)/>'
-                      r'<w:instrText xml:space="preserve">(TOC [^<]*)</w:instrText>'
-                      r'<w:fldChar w:fldCharType="separate" /><w:fldChar w:fldCharType="end" /></w:r></w:p>', xml)
-        if not m:
-            return False
-        instr = 'TOC \\h \\z \\t &quot;Section Title,1,Heading 1,2&quot;' if sections else m.group(2)
-        lines = [f'<w:p><w:r><w:fldChar w:fldCharType="begin"{m.group(1)}/>'
-                 f'<w:instrText xml:space="preserve">{instr}</w:instrText>'
-                 f'<w:fldChar w:fldCharType="separate" /></w:r></w:p>']
-        # pandoc renames bookmarks (a hash of the id): take them from the recipe titles, in order
-        marks = re.findall(r'<w:pStyle w:val="Heading1" /></w:pPr><w:bookmarkStart w:id="\d+" w:name="([^"]+)"', xml)
-        n = 0
-        for level, text, anchor in entries:
-            if anchor:
-                anchor = marks[n] if n < len(marks) else ""
-                n += 1
-            run = f'<w:r><w:t xml:space="preserve">{xml_escape(text)}</w:t></w:r>'
-            if anchor:
-                run = f'<w:hyperlink w:anchor="{anchor}" w:history="1">{run}</w:hyperlink>'
-            lines.append(f'<w:p><w:pPr><w:pStyle w:val="TOC{level}" /></w:pPr>{run}</w:p>')
-        lines.append('<w:p><w:r><w:fldChar w:fldCharType="end" /></w:r></w:p>')
-        xml = xml[:m.start()] + "".join(lines) + xml[m.end():]
+        names = zi.namelist()
+        parts = {"word/document.xml": picture_descriptions(
+            step_note_hang(zi.read("word/document.xml").decode("utf-8")))}
+        if "word/numbering.xml" in names:
+            parts["word/numbering.xml"] = accent_list_markers(zi.read("word/numbering.xml").decode("utf-8"),
+                                                              zi.read("word/styles.xml").decode("utf-8"))
+        if mode == "book":
+            xml, found = fill_toc(parts["word/document.xml"], entries, sections)
+            xml, used = book_sections(xml, sections)
+            if sections:
+                # recipes and their own sections one level below the dividers, for Word's navigation pane
+                xml = xml.replace('<w:pStyle w:val="Heading1" /></w:pPr>',
+                                  '<w:pStyle w:val="Heading1" /><w:outlineLvl w:val="1" /></w:pPr>')
+                xml = xml.replace('<w:pStyle w:val="Heading2" /></w:pPr>',
+                                  '<w:pStyle w:val="Heading2" /><w:outlineLvl w:val="2" /></w:pPr>')
+            parts["word/document.xml"] = xml
+            if not sections:
+                # no section above them: the recipes' contents entries start at the margin
+                parts["word/styles.xml"] = re.sub(
+                    r'(<w:style\b[^>]*w:styleId="TOC2".*?<w:ind\b[^>]*w:left=")\d+("[^>]*w:hanging=")\d+"',
+                    r'\g<1>280\g<2>280"', zi.read("word/styles.xml").decode("utf-8"), count=1, flags=re.S)
+            if used:
+                rels = zi.read("word/_rels/document.xml.rels").decode("utf-8")
+                ct = zi.read("[Content_Types].xml").decode("utf-8")
+                for key in used:
+                    part, rel_id, kind, data = BOOK_PARTS[key]
+                    parts[part] = data
+                    rels = rels.replace("</Relationships>", (
+                        f'<Relationship Id="{rel_id}" Type="http://schemas.openxmlformats.org/'
+                        f'officeDocument/2006/relationships/{kind}" Target="{part[5:]}" /></Relationships>'))
+                    ct = ct.replace("</Types>", (
+                        f'<Override PartName="/{part}" ContentType="application/'
+                        f'vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml" /></Types>'))
+                parts["word/_rels/document.xml.rels"] = rels
+                parts["[Content_Types].xml"] = ct
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zo:
             for it in zi.infolist():
-                zo.writestr(it, xml.encode("utf-8") if it.filename == "word/document.xml" else zi.read(it.filename))
+                data = parts.pop(it.filename, None)
+                zo.writestr(it, data.encode("utf-8") if data is not None else zi.read(it.filename))
+            for name, data in parts.items():   # new parts
+                zo.writestr(name, data.encode("utf-8"))
     os.replace(tmp, docx)
-    return True
+    return found
 
 
 MEDIA_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif",
@@ -249,20 +437,37 @@ def build_docx(recipes: list[Path], out: Path, mode: str, templates: Path, lang:
     book_lang = lang or max(set(langs), key=langs.count)
     merged = {"pandoc-api-version": docs[0]["pandoc-api-version"], "meta": {}, "blocks": []}
     brk = {"t": "RawBlock", "c": ["openxml", PAGE_BREAK_DOCX]}
+    body = {"t": "RawBlock", "c": ["openxml", BOOK_BODY_DOCX]}
     toc, current = [], None
+    if mode == "book":
+        merged["blocks"].append(body)   # the body starts on a new page, in its own section
+    units = []   # kinds of the book's body units so far: each ends with a section break
+
+    def end_unit():
+        if units:
+            merged["blocks"].append({"t": "RawBlock", "c": ["openxml", SECTION_DOCX.format(kind=units[-1])]})
     for i, (md, d) in enumerate(zip(recipes, docs)):
         if sections and md.resolve().parent.name != current:
             # a divider page per folder, like the PDF: its own style, so the contents can list it
+            end_unit()
             current = md.resolve().parent.name
-            merged["blocks"] += [brk, {"t": "Div", "c": [["", [], [["custom-style", "Section Title"]]],
-                                                        [{"t": "Para", "c": [{"t": "Str", "c": current}]}]]}]
+            merged["blocks"].append({"t": "Div", "c": [["", [], [["custom-style", "Section Title"]]],
+                                                       [{"t": "Para", "c": [{"t": "Str", "c": current}]}]]})
             toc.append((1, current, ""))
-        if i or mode == "book":   # a book: the first recipe starts after the contents page too
+            merged["blocks"][-1]["c"][1][0]["c"].append(tc_field(current, 1))
+            merged["blocks"].append({"t": "RawBlock", "c": ["openxml", SECTION_RULE_DOCX]})
+            units.append("divider")
+        if mode == "book":
+            end_unit()   # a recipe starts a new page, in its own section
+            units.append("recipe")
+        elif i:
             merged["blocks"].append(brk)
         h = first_header(d["blocks"])
         if h is not None and mode == "book":
             h["c"][1][0] = f"recipe-{i + 1}"          # bookmark for the contents
-            toc.append((2 if sections else 1, pandoc_inline_text(h["c"][2]), f"recipe-{i + 1}"))
+            # recipes are always level 2: TOC 1 is kept for sections, also when Word rebuilds it
+            toc.append((2, pandoc_inline_text(h["c"][2]), f"recipe-{i + 1}"))
+            h["c"][2].append(tc_field(toc[-1][1], 2))
         merged["blocks"] += d["blocks"]
     src = work / "merged.json"
     src.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
@@ -288,7 +493,7 @@ def build_docx(recipes: list[Path], out: Path, mode: str, templates: Path, lang:
         fail("pandoc_failed", p.stderr)
     warnings = [l for l in p.stderr.splitlines() if l.strip()]
     fix_content_types(out)
-    if mode == "book" and not fill_toc(out, toc, sections):
+    if not finish_docx(out, mode, toc, sections) and mode == "book":
         warnings.append("contents field not found: it stays empty until Word updates fields")
     return {"path": str(out), "format": "docx", "lang": book_lang, "recipe_langs": langs,
             "toc": "update-on-open" if mode == "book" else None, "sections": sections,

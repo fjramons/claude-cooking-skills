@@ -56,9 +56,11 @@
 // Ingredients panel
 #let panel-inset = (x: 12pt, y: 10pt)
 #let panel-gutter = 22pt                 // between the two columns
-#let ingredient-spacing = 0.42em         // between ingredients
+#let ingredient-spacing = 0.75em         // between ingredients: more than the leading inside one
+#let ingredient-leading = 0.45em         // lines of one wrapped ingredient sit closer than two ingredients
 #let group-spacing = 0.8em               // above a group title (### Para el caldo)
 #let ingredients-two-columns-from = 9    // ingredients; below this the list stays in one column
+#let group-split-penalty = 6             // lines: imbalance accepted to keep a ### group in one column
 
 // Steps
 #let step-number-width = 1.5em   // hanging column for the step number
@@ -80,7 +82,13 @@
 // The leading quantity of an ingredient ("200 g"), marked by recipe.lua.
 // Bold, a step above the semibold of the cues: a bare "½" must stand out as much as "200 g".
 #let qty-weight = 700
-#let qty(body) = text(weight: qty-weight, body)
+// A fraction glyph is drawn with small figures, so even in bold "¼ de gallina" read lighter than
+// "1 punta": inside a quantity it is set a little larger, to the visual weight of a full figure.
+#let qty-fraction-scale = 1.2
+#let qty(body) = {
+  show regex("[½¼¾⅓⅔⅛⅜⅝⅞]"): f => text(size: qty-fraction-scale * 1em, f)
+  text(weight: qty-weight, body)
+}
 
 // Notes: smaller text behind a thin accent rule, so they never compete with the method.
 // Used for the Notes section and for loose **NOTA:** paragraphs of old recipes.
@@ -128,11 +136,12 @@
 
 // The panel. With many ingredients, two columns balanced by measured height (Typst columns
 // would fill the first one to the bottom of the page). The split never falls between a group
-// title and its first ingredient, nor between an ingredient and its sub-bullets.
+// title and its first ingredient, nor between an ingredient and its sub-bullets, and it falls
+// between groups unless that costs more than group-split-penalty lines of imbalance.
 #let ingredient-panel(units, items) = block(
   width: 100%, fill: tint, inset: panel-inset, radius: 2pt, breakable: false, {
     // ragged right and no hyphenation: an ingredient is read as a whole, at a glance
-    set par(justify: false, leading: 0.55em)
+    set par(justify: false, leading: ingredient-leading)
     set text(hyphenate: false)
     if items < ingredients-two-columns-from {
       ingredient-column(units)
@@ -140,7 +149,12 @@
       layout(size => {
         let col = (size.width - panel-gutter) / 2
         let h = units.map(u => measure(block(width: col, ingredient-unit(u))).height
-          + measure(block(width: col, [x])).height * 0.42)
+          + measure(block(width: col, [x])).height * (ingredient-spacing / 1em))
+        let line = measure(block(width: col, [x])).height
+        // group of each unit: index of the last group title at or before it (none: -1)
+        let group = ()
+        let g = -1
+        for (i, u) in units.enumerate() { if "head" in u { g = i }; group.push(g) }
         let total = h.sum()
         let best = 1
         let best-cost = total
@@ -148,6 +162,8 @@
           if "head" in units.at(k - 1) { continue }   // never leave a group title at a column foot
           let left = h.slice(0, k).sum()
           let cost = calc.max(left, total - left)
+          // cutting inside a group (not at its title) costs some lines of imbalance
+          if not ("head" in units.at(k)) and group.at(k) >= 0 { cost += group-split-penalty * line }
           if cost <= best-cost { best = k; best-cost = cost }   // ties: the left column longer
         }
         grid(columns: (1fr, 1fr), column-gutter: panel-gutter,
@@ -267,8 +283,9 @@
   } else { it }
   // typesetting of the recipe text
   show missing-glyphs: none
-  // ranges: 5-6 -> 5–6, kept on one line (a line never ends in "3–")
-  show regex("\d+(-\d+)+"): it => box(it.text.replace("-", "–"))
+  // ranges: 5-6 -> 5–6, kept on one line (a line never ends in "3–"); a chain like the ratio
+  // "1-2-3" is not a range and keeps its hyphens (still on one line)
+  show regex("\d+(-\d+)+"): it => box(if it.text.matches("-").len() > 1 { it.text } else { it.text.replace("-", "–") })
   // a number never ends a line apart from its unit: 220 g, 180 °C, 1 h 10 min
   show regex("\d (g|kg|mg|ml|cl|dl|l|cm|mm|min|minutos?|h|horas?|segundos?|minutes?|hours?|seconds?|kcal|°C|°F|ºC|lb|oz)\b"): it => it.text.replace(" ", "\u{a0}")
 
@@ -355,12 +372,17 @@
       set text(hyphenate: false)
       show outline.entry.where(level: 1): it => block(above: 1.3em, below: 0.6em, sticky: true,
         text(fill: accent, tracking: 0.06em, smallcaps(all: true, it.element.body)))
-      show outline.entry.where(level: 2): set block(above: 0.55em, below: 0.55em)
+      // recipes: title, dotted leader, page; built here so no invisible word joiner (U+2060)
+      // sits before the page number in copied or extracted text, as Typst's default puts it
+      show outline.entry.where(level: 2): it => block(above: 0.55em, below: 0.55em,
+        link(it.element.location(), it.indented(none,
+          [#it.body()#h(0.3em)#box(width: 1fr, it.fill)#h(0.3em)#it.page()])))
       // a long title wraps under its own first letter, not under the margin
       show outline.entry: set par(hanging-indent: 1.2em)
       outline(title: none, depth: 2, indent: if sections { 1.2em } else { 0em })
     })
-    counter(page).update(1)
+    // the first recipe is page 1; with sections the first divider (which prints no folio) is 0
+    counter(page).update(if sections { 0 } else { 1 })
   }
   doc
 }

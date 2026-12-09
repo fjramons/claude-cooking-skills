@@ -14,8 +14,9 @@ Vídeo original: [EL BIZCOCHO MÁS ESPONJOSO DEL MUNDO 😱 — Pastelería de p
 - 1 sobre de levadura química (16 g).
 - Ralladura de 1 limón.
 - ½ cucharadita de sal.
-- (opcional) 1-2 cucharadas de zumo de limón para el glaseado.
-- 150 g de azúcar glas.
+- Para el glaseado:
+  - 150 g de azúcar glas.
+  - 1-2 cucharadas de zumo de limón.
 
 ## Pasos
 

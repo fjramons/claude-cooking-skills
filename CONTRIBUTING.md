@@ -46,6 +46,11 @@ change that fixes one recipe easily breaks another. After any change to them:
 4. A new hard case (a recipe that came out badly) goes into `tests/fixtures/export/`, synthetic
    and without personal data.
 
+The Word files name Cambria. On Linux, LibreOffice renders them with Caladea, its metric clone
+(package `fonts-crosextra-caladea`, which fontconfig aliases to Cambria by default), so line and
+page breaks match Word's; check with `fc-match Cambria` before a visual review. A flatpak
+LibreOffice cannot read `/tmp`; run it on copies in your home folder.
+
 ## Generalise before committing
 
 Lessons come from real use and often contain personal details. Before they go into the repository,

@@ -184,6 +184,10 @@ if sec export; then
         && ok "export.pdf-text-accents" || ko "export.pdf-text-accents" "accents or headings lost"
       t=$(pdftotext "$TMP/exp/Roast chicken with lemon and thyme - Test Kitchen - 20230615.pdf" - 2>/dev/null)
       [[ $t == *"200 °C"* && $t == *"½"* ]] && ok "export.pdf-symbols" || ko "export.pdf-symbols" "° or ½ lost"
+      # two balanced columns cut between ### groups, not inside one: both columns open with a group title
+      pdftotext -layout "$TMP/exp/Cocido completo en tres vuelcos - Recetario de prueba - 20221120.pdf" - 2>/dev/null \
+        | grep -Eq 'Para el caldo.*Para las verduras' \
+        && ok "export.pdf-groups-whole" || ko "export.pdf-groups-whole" "a group of ingredients is split between the columns"
     else
       sk "export.pdf-text" "pdftotext not installed"
     fi
@@ -202,9 +206,51 @@ if sec export; then
     st=$(python3 -c 'import re,sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); print(" ".join(sorted(set(re.findall(r"w:pStyle w:val=\"([^\"]+)\"", x)))))' "$docx")
     [[ $st == *Ingredient* && $st == *Step* && $st == *RecipeMeta* && $st == *Note* ]] \
       && ok "export.docx-recipe-styles" || ko "export.docx-recipe-styles" "$st"
+    # the data card is a table (label over value), as in the PDF, not a run-on line
+    python3 -c 'import re,sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); t=re.search(r"<w:tbl>.*?</w:tbl>", x, re.S); sys.exit(0 if t and "RecipeMetaLabel" in t.group(0) and "RecipeMeta\"" in t.group(0) and len(re.findall(r"<w:tr\b", t.group(0))) == 1 else 1)' "$docx" \
+      && ok "export.docx-meta-card" || ko "export.docx-meta-card" "no one-row data-card table"
+    # its columns take the width their content wants while the card fits: the long container
+    # ("sartén antiadherente de 24 cm") gets over 40 % of the line, so it stays on one line
+    python3 -c 'import re,sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); g=[int(v) for v in re.findall(r"<w:gridCol w:w=\"(\d+)\"", x)]; sys.exit(0 if g and g[-1] / sum(g) > 0.4 else 1)' "$docx" \
+      && ok "export.docx-meta-widths" || ko "export.docx-meta-widths" "the long value's column is capped though the card fits"
+    # a step stays with its notes and photo, and a note's later lines hang after its dash
+    python3 -c 'import re,sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); sys.exit(0 if re.search(r"StepNoteWithPhoto\" /><w:ind w:left=\"\d+\" w:hanging=", x) and "StepWithPhoto" in x else 1)' "$docx" \
+      && ok "export.docx-step-keep" || ko "export.docx-step-keep" "step notes not kept with the photo or not hanging"
+    # groups ("### Para el caldo", "Para el glaseado:") as group titles and step sub-bullets as notes:
+    # no second-level list anywhere (Word prints it with "o" bullets)
+    d=$(python3 -c '
+import sys, zipfile
+n, nested = [], 0
+for f in sys.argv[1:]:
+    x = zipfile.ZipFile(f).read("word/document.xml").decode()
+    n.append(x.count("\"IngredientGroup\""))
+    nested += x.count("<w:ilvl w:val=\"1\"")
+x = zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode()
+print(n[0], n[1], nested, "StepNote" in x, "3\u2013\u20604" in x)' "$TMP/exp/Cocido completo en tres vuelcos - Recetario de prueba - 20221120.docx" \
+      "$TMP/exp/Bizcocho esponjoso de yogur y limón con glaseado de azúcar glas para meriendas de domingo - Pastelería de prueba - 20250310.docx" 2>/dev/null)
+    [[ $d == "3 1 0 True True" ]] && ok "export.docx-groups-and-step-notes" || ko "export.docx-groups-and-step-notes" "groups groups nested step-note unbreakable-range: $d"
+    # list markers in the accent (pandoc's numbering keeps the Symbol font of its bullets), and a
+    # title never leaves "y" at the end of a line
+    d=$(python3 -c '
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+n = z.read("word/numbering.xml").decode()
+print("Symbol" in n and n.count("<w:color w:val=\"9A3412\"") == n.count("</w:lvl>"))
+x = zipfile.ZipFile(sys.argv[2]).read("word/document.xml").decode()
+print("yogur y\u00a0lim" in x)' "$docx" \
+      "$TMP/exp/Bizcocho esponjoso de yogur y limón con glaseado de azúcar glas para meriendas de domingo - Pastelería de prueba - 20250310.docx" 2>/dev/null | tr '\n' ' ')
+    [[ $d == "True True " ]] && ok "export.docx-markers-and-title" || ko "export.docx-markers-and-title" "accent-markers title-glue: $d"
+    # lining figures for the quantities: the Word font is Cambria (Georgia's figures are old-style),
+    # with Caladea, its metric clone on Linux, named as the alternative
+    unzip -p "$docx" word/styles.xml 2>/dev/null | grep -q 'w:ascii="Cambria"' \
+      && unzip -p "$docx" word/fontTable.xml 2>/dev/null | grep -q 'w:altName w:val="Caladea"' \
+      && ok "export.docx-font" || ko "export.docx-font" "Cambria (alternative Caladea) not in the styles and font table"
     # pictures declared by extension too ([Content_Types].xml), or strict validators reject the file
     python3 -c 'import sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("[Content_Types].xml").decode(); sys.exit(0 if "Extension=\"jpg\"" in x else 1)' "$docx" \
       && ok "export.docx-media-types" || ko "export.docx-media-types" "no Default for jpg"
+    # no local path inside the file (pandoc writes the picture's path as its description)
+    python3 -c 'import sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); sys.exit(1 if (sys.argv[2] in x or "/assets/" in x) else 0)' "$docx" "$PLUGIN" \
+      && ok "export.docx-no-local-paths" || ko "export.docx-no-local-paths" "a local path is stored in the .docx"
     t=$(python3 -c 'import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode())' \
         "$TMP/exp/Bizcocho esponjoso de yogur y limón con glaseado de azúcar glas para meriendas de domingo - Pastelería de prueba - 20250310.docx" 2>/dev/null)
     [[ $t == *"MUNDO"* && $t != *"😱"* ]] && ok "export.docx-no-emoji" || ko "export.docx-no-emoji" "emoji kept or title lost"
@@ -219,11 +265,43 @@ if sec export; then
       t=$(pdftotext -layout "$TMP/book/Libro de prueba.pdf" - 2>/dev/null)
       printf '%s\n' "$t" | grep -Eq 'Potaje de vigilia.*[0-9]' && [[ $t == *Guisos* && $t == *Postres* && $t == *"Libro de prueba"* ]] \
         && ok "export.book-contents" || ko "export.book-contents" "title, sections or page numbers missing"
+      # the first recipe is page 1, and no invisible word joiner sits before the page numbers
+      printf '%s\n' "$t" | grep -Eq 'Cocido completo.*[^0-9]1$' && [[ $t != *$'\u2060'* ]] \
+        && ok "export.book-contents-pages" || ko "export.book-contents-pages" "first recipe not page 1 or U+2060 in the contents"
     fi
-    # Word book: a divider per folder, every recipe on a new page, and a contents page already
-    # filled in (linked titles) for apps that do not update fields
-    d=$(python3 -c 'import re,sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); print(x.count("w:type=\"page\""), x.count("SectionTitle"), len(re.findall(r"TOC2\" /></w:pPr><w:hyperlink w:anchor=\"_", x)), "Section Title,1" in x)' "$TMP/book/Libro de prueba.docx" 2>/dev/null)
-    [[ $d == "5 2 3 True" ]] && ok "export.book-docx" || ko "export.book-docx" "breaks sections linked-entries field: $d"
+    # Word book: a divider per folder, every recipe on a new page (section breaks, no manual
+    # page breaks), and
+    # a contents page already filled in (linked titles) for apps that do not update fields
+    d=$(python3 -c 'import re,sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); print(x.count("w:type=\"page\""), x.count("SectionTitle"), len(re.findall(r"TOC2\" /></w:pPr><w:hyperlink w:anchor=\"_", x)), "TOC \\f \\l &quot;1-2&quot; \\n &quot;1-1&quot;" in x)' "$TMP/book/Libro de prueba.docx" 2>/dev/null)
+    [[ $d == "0 2 3 True" ]] && ok "export.book-docx" || ko "export.book-docx" "breaks sections linked-entries field: $d"
+    # folios and running heads as in the PDF: cover and contents in a first section without footer;
+    # then one Word section per divider and per recipe (first page apart: titlePg), numbered once
+    # (first divider 0, first recipe 1), with the recipe title as running head (STYLEREF)
+    d=$(python3 -c '
+import re, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+x = z.read("word/document.xml").decode()
+s = re.findall(r"<w:sectPr\b.*?</w:sectPr>", x, re.S)
+h = z.read("word/header-recipe-export-title.xml").decode()
+print(len(s), "footerReference" in s[0], x.count("w:start=\"0\""), sum("<w:titlePg" in t for t in s),
+      "word/footer-recipe-export-empty.xml" in z.namelist(), "STYLEREF" in h, "@@" in x)' "$TMP/book/Libro de prueba.docx" 2>/dev/null)
+    [[ $d == "6 False 1 5 True True False" ]] && ok "export.book-docx-folios" || ko "export.book-docx-folios" "sections first-has-footer restarts first-page-sections empty-footer running-head marker: $d"
+    # the contents field takes TC entries (one per divider and recipe), not a style list, whose
+    # separator follows the reader's locale (";" in a Spanish Word would rebuild it empty);
+    # each divider is followed by its short rule
+    python3 -c 'import re,sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); i=re.findall(r"<w:instrText[^>]*>\s*(TOC [^<]*)<", x); tc=re.findall(r"TC &quot;[^<]*\\l ([12])", x); print(len(i), "\\t" in "".join(i), tc.count("1"), tc.count("2"), x.count("SectionRule"))' "$TMP/book/Libro de prueba.docx" > "$TMP/book/tc.txt" 2>&1
+    [[ $(<"$TMP/book/tc.txt") == "1 False 2 3 2" ]] && ok "export.book-docx-contents-fields" || ko "export.book-docx-contents-fields" "TOC-fields style-list TC1 TC2 rules: $(<"$TMP/book/tc.txt")"
+    # a ratio ("1-2-3") is no range: it keeps its hyphens; "≈ 270 g" never breaks after the sign
+    bz=$(ls "$TMP/exp/"Bizcocho*.docx 2>/dev/null | head -1)
+    python3 -c 'import sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); sys.exit(0 if "1-2-3" in x and "1–2–3" not in x and "≈ " not in x and "≈\u00a0" in x else 1)' "$bz" \
+      && ok "export.docx-ratio-and-approx" || ko "export.docx-ratio-and-approx" "1-2-3 turned into a range, or ≈ split from its number"
+    # the source's lines (video, full recipe) are one paragraph, together as in the PDF
+    python3 -c 'import re,sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); sys.exit(1 if re.search(r"RecipeSource\" />(?:(?!<w:p\b).)*</w:p>\s*<w:p>\s*<w:pPr>\s*<w:pStyle w:val=\"RecipeSource\"", x, re.S) or "RecipeSource" not in x else 0)' "$TMP/book/Libro de prueba.docx" \
+      && ok "export.docx-source-together" || ko "export.docx-source-together" "two Recipe Source paragraphs in a row"
+    # a book without sections: its contents entries (TOC 2) start at the margin
+    python3 -I "$EXPORT" book "$TMP/book/Guisos/"*.md -o "$TMP/book/Plano" --to docx --title "Plano" >/dev/null 2>&1
+    python3 -c 'import re,sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/styles.xml").decode(); m=re.search(r"w:styleId=\"TOC2\".*?</w:style>", x, re.S); i=re.search(r"w:left=\"(\d+)\"[^>]*w:hanging=\"(\d+)\"", m.group(0)) if m else None; sys.exit(0 if i and i.group(1) == i.group(2) else 1)' "$TMP/book/Plano.docx" \
+      && ok "export.book-docx-plain-contents" || ko "export.book-docx-plain-contents" "TOC 2 indented with no section above"
   else
     sk "export" "pandoc and typst (recent enough) not installed"
   fi
