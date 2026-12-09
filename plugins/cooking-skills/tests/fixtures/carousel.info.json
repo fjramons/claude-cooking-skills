@@ -1,0 +1,32 @@
+{
+ "_type": "playlist",
+ "id": "P1",
+ "title": "Post",
+ "extractor_key": "Instagram",
+ "uploader": "recetas_test",
+ "description": "Receta en el texto",
+ "upload_date": "20260301",
+ "entries": [
+  {
+   "id": "e1",
+   "title": "foto",
+   "extractor_key": "Instagram",
+   "formats": [],
+   "vcodec": "none"
+  },
+  {
+   "id": "e2",
+   "title": "Post",
+   "extractor_key": "Instagram",
+   "duration": 30,
+   "formats": [
+    {
+     "vcodec": "h264",
+     "height": 1280
+    }
+   ],
+   "subtitles": {},
+   "automatic_captions": {}
+  }
+ ]
+}

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: video-recipe-music-only-translate
+expected_outcome: |
+  The YouTube video is music only and its automatic captions are noise in Hindi: Claude does not use them as a source, writes the Spanish recipe from the description and text on screen, converting units to metric.

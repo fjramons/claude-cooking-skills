@@ -1,0 +1,28 @@
+{
+ "events": [
+  {
+   "tStartMs": 0,
+   "segs": [
+    {
+     "utf8": "Cook one cup of rice in two cups of water."
+    }
+   ]
+  },
+  {
+   "tStartMs": 12000,
+   "segs": [
+    {
+     "utf8": "Bake at 350 degrees for twenty minutes."
+    }
+   ]
+  },
+  {
+   "tStartMs": 30000,
+   "segs": [
+    {
+     "utf8": "Stir in the curry paste and simmer gently until thick."
+    }
+   ]
+  }
+ ]
+}

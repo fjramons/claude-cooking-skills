@@ -1,0 +1,76 @@
+{
+ "events": [
+  {
+   "tStartMs": 0,
+   "segs": [
+    {
+     "utf8": "Hola a todos,"
+    }
+   ]
+  },
+  {
+   "tStartMs": 1500,
+   "segs": [
+    {
+     "utf8": " hoy hacemos garbanzos."
+    }
+   ]
+  },
+  {
+   "tStartMs": 4000,
+   "segs": [
+    {
+     "utf8": "\n"
+    }
+   ]
+  },
+  {
+   "tStartMs": 5000,
+   "segs": [
+    {
+     "utf8": "Pochamos la cebolla"
+    }
+   ]
+  },
+  {
+   "tStartMs": 16000,
+   "segs": [
+    {
+     "utf8": "a fuego medio"
+    }
+   ]
+  },
+  {
+   "tStartMs": 20000,
+   "segs": [
+    {
+     "utf8": "durante cinco minutos."
+    }
+   ]
+  },
+  {
+   "tStartMs": 30000,
+   "segs": [
+    {
+     "utf8": "Mientras tanto, Primero escurrimos muy bien los garbanzos para que no aguen el guiso y los reservamos en un bol mientras calentamos la sartén con un chorrito de aceite de oliva virgen extra."
+    }
+   ]
+  },
+  {
+   "tStartMs": 45000,
+   "segs": [
+    {
+     "utf8": "Después también escurrimos muy bien los garbanzos para que no aguen el guiso y los reservamos en un bol mientras calentamos la sartén con un chorrito de aceite de oliva virgen extra. Removemos de vez en cuando y bajamos el fuego cuando empiece a dorarse la cebolla."
+    }
+   ]
+  },
+  {
+   "tStartMs": 65000,
+   "segs": [
+    {
+     "utf8": "Añadimos los huevos y tapamos."
+    }
+   ]
+  }
+ ]
+}

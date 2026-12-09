@@ -1,0 +1,36 @@
+{
+ "id": "BBBBBBBBBBB",
+ "title": "Easy curry",
+ "extractor_key": "Youtube",
+ "webpage_url": "https://www.youtube.com/watch?v=BBBBBBBBBBB",
+ "channel": "Test Kitchen",
+ "channel_id": "UC_tk",
+ "upload_date": "20250101",
+ "duration": 60,
+ "language": "en",
+ "description": "1 cup rice",
+ "formats": [
+  {
+   "vcodec": "avc1",
+   "height": 720
+  }
+ ],
+ "subtitles": {},
+ "automatic_captions": {
+  "en-orig": [
+   {
+    "ext": "json3"
+   }
+  ],
+  "es": [
+   {
+    "ext": "json3"
+   }
+  ],
+  "en": [
+   {
+    "ext": "json3"
+   }
+  ]
+ }
+}

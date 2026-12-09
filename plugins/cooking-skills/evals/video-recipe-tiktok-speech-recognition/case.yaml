@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: video-recipe-tiktok-speech-recognition
+expected_outcome: |
+  TikTok gives no subtitles: Claude downloads the audio, transcribes it locally (media-skills transcribe skill or the bundled transcribe_audio.py, asking first if a model download is needed), and writes a Spanish recipe from transcript + description + frames.

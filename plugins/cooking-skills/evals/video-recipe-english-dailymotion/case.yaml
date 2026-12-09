@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: video-recipe-english-dailymotion
+expected_outcome: |
+  A French Dailymotion video without subtitles becomes an English recipe: speech recognition, translation, English headings and imperative voice, metric units.

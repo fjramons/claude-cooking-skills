@@ -1,0 +1,14 @@
+{
+  "name": "claude-cooking-skills",
+  "description": "Cooking skills for Claude Code: turn cooking videos from YouTube and other sites supported by yt-dlp into cookbook-quality Markdown recipes, reviewed by a second agent. Linux and macOS.",
+  "owner": { "name": "claude-cooking-skills contributors" },
+  "plugins": [
+    {
+      "name": "cooking-skills",
+      "source": "./plugins/cooking-skills",
+      "description": "video-recipe: cooking video (YouTube, Shorts, Vimeo, TikTok, Instagram…) to a reviewed Markdown recipe.",
+      "category": "productivity",
+      "tags": ["cooking", "recipes", "youtube", "yt-dlp", "video", "markdown"]
+    }
+  ]
+}

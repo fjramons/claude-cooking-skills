@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: video-recipe-youtube-es
+expected_outcome: |
+  A Spanish recipe file 'Tortilla de patatas … - EL PAÍS - 20151105.md' (or similar title) in the working folder, built from the video's Spanish subtitles, description and frames, reviewed by a second agent, and a Spanish summary to the user.

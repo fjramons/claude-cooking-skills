@@ -1,0 +1,25 @@
+{
+ "id": "CCCCCCCCCCC",
+ "title": "Chicken curry",
+ "extractor_key": "Youtube",
+ "webpage_url": "https://www.youtube.com/watch?v=CCCCCCCCCCC",
+ "channel": "Music Kitchen",
+ "upload_date": "20180804",
+ "duration": 232,
+ "language": "hi",
+ "description": "Ingredients: 500 g chicken",
+ "formats": [
+  {
+   "vcodec": "avc1",
+   "height": 720
+  }
+ ],
+ "subtitles": {},
+ "automatic_captions": {
+  "hi-orig": [
+   {
+    "ext": "json3"
+   }
+  ]
+ }
+}

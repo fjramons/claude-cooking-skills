@@ -1,0 +1,16 @@
+{
+ "language": "es",
+ "model": "large-v3-turbo",
+ "segments": [
+  {
+   "start": 0.0,
+   "end": 3.2,
+   "text": "Ponemos las lentejas en remojo."
+  },
+  {
+   "start": 11.0,
+   "end": 14.0,
+   "text": "Cocemos treinta minutos."
+  }
+ ]
+}

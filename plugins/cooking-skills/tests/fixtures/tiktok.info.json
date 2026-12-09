@@ -1,0 +1,18 @@
+{
+ "id": "7000000000000000000",
+ "title": "Lentejas de la abuela...",
+ "extractor_key": "TikTok",
+ "webpage_url": "https://www.tiktok.com/@test/video/7000000000000000000",
+ "uploader": "test_user",
+ "timestamp": 1696600000,
+ "duration": 88,
+ "description": "INGREDIENTES: 200 g de lentejas",
+ "formats": [
+  {
+   "vcodec": "h264",
+   "height": 1024
+  }
+ ],
+ "subtitles": {},
+ "automatic_captions": {}
+}

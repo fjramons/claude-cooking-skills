@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Environment detection for cooking-skills (read-only, JSON on stdout).
+
+  env_detect            # everything
+  env_detect TOOL       # one of: yt-dlp ffmpeg ffprobe uv deno node python
+
+Last line: STATUS ok|degraded|missing
+  ok        yt-dlp, ffmpeg, ffprobe, deno and python >= 3.9 found (uv is optional)
+  degraded  yt-dlp found but ffmpeg/ffprobe missing (no frames, no audio for transcription),
+            no deno (yt-dlp's default JavaScript runtime, needed for full YouTube support),
+            or yt-dlp older than ~60 days (site extractors break often)
+  missing   yt-dlp or a suitable python missing
+Exit code: 0 ok, 1 degraded, 5 missing. Never installs anything.
+"""
+from __future__ import annotations
+
+import datetime
+import json
+import platform
+import re
+import shutil
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+TOOLS = ("yt-dlp", "ffmpeg", "ffprobe", "uv", "deno", "node")
+VERSION_ARGS = {"yt-dlp": ["--version"], "ffmpeg": ["-version"], "ffprobe": ["-version"],
+                "uv": ["--version"], "deno": ["--version"], "node": ["--version"]}
+STALE_DAYS = 60
+
+
+def version_of(tool: str, path: str) -> str:
+    try:
+        out = subprocess.run([path, *VERSION_ARGS[tool]], capture_output=True, text=True,
+                             timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    line = (out.strip().splitlines() or [""])[0]
+    if tool in ("ffmpeg", "ffprobe"):
+        m = re.search(r"version\s+(\S+)", line)
+        return m.group(1) if m else line
+    m = re.search(r"\d[\w.\-]*", line)
+    return m.group(0) if m else line
+
+
+def ytdlp_age_days(version: str) -> int | None:
+    m = re.match(r"(\d{4})\.(\d{2})\.(\d{2})", version)
+    if not m:
+        return None
+    try:
+        d = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return None
+    return (datetime.date.today() - d).days
+
+
+def detect(tool: str) -> dict:
+    path = shutil.which(tool)
+    info = {"found": bool(path), "path": path or "", "version": version_of(tool, path) if path else ""}
+    if tool == "yt-dlp" and path:
+        info["age_days"] = ytdlp_age_days(info["version"])
+        info["stale"] = info["age_days"] is not None and info["age_days"] > STALE_DAYS
+    return info
+
+
+def main(argv: list) -> int:
+    if argv and argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    py_ok = sys.version_info >= (3, 9)
+    python = {"found": True, "path": sys.executable, "version": platform.python_version(), "ok": py_ok}
+    if argv:
+        if argv[0] == "python":
+            print(json.dumps(python))
+            return 0
+        if argv[0] not in TOOLS:
+            print(f"[env_detect] ERROR: unknown tool {argv[0]} (expected: {' '.join(TOOLS)} python)",
+                  file=sys.stderr)
+            return 2
+        print(json.dumps(detect(argv[0])))
+        return 0
+    tools = {t: detect(t) for t in TOOLS}
+    system = platform.system()
+    report = {
+        "os": {"linux": "linux", "darwin": "macos"}.get(system.lower(), system.lower()),
+        "arch": platform.machine(),
+        "python": python,
+        "tools": tools,
+        "package_manager": next((pm for pm in ("brew", "apt", "dnf", "pacman", "zypper", "pipx")
+                                 if shutil.which(pm)), ""),
+        "js_runtime": next((t for t in ("deno", "node") if tools[t]["found"]), ""),
+    }
+    if not tools["yt-dlp"]["found"] or not py_ok:
+        status, code = "missing", 5
+    elif (not tools["ffmpeg"]["found"] or not tools["ffprobe"]["found"] or tools["yt-dlp"].get("stale")
+          or not tools["deno"]["found"]):
+        status, code = "degraded", 1
+    else:
+        status, code = "ok", 0
+    print(json.dumps(report, indent=2))
+    print(f"STATUS {status}")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

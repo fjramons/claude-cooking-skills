@@ -1,0 +1,22 @@
+{
+  "name": "cooking-skills",
+  "version": "0.1.0",
+  "description": "Turn cooking videos (YouTube and any other site yt-dlp supports) into cookbook-quality Markdown recipes, using subtitles or a local transcription, the description, the author's comments and video frames, with an adversarial review by a second agent. Linux; macOS experimental.",
+  "author": {
+    "name": "claude-cooking-skills contributors"
+  },
+  "license": "MIT",
+  "keywords": ["cooking", "recipe", "youtube", "yt-dlp", "video", "transcription", "markdown"],
+  "network": {
+    "hosts": [
+      "youtube.com",
+      "www.youtube.com",
+      "youtu.be",
+      "googlevideo.com",
+      "huggingface.co",
+      "cdn-lfs.huggingface.co",
+      "pypi.org",
+      "files.pythonhosted.org"
+    ]
+  }
+}

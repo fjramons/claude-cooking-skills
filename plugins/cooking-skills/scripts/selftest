@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Script-level self-tests for cooking-skills (no Claude needed). Safe: works in a temp folder,
+# never installs anything, never touches the user's config (XDG_CONFIG_HOME is redirected).
+#
+#   selftest              # offline sections: core config hook envdetect scripts frames
+#   selftest SECTION…     # only those sections
+#   selftest online       # also contacts YouTube (probe + subtitles of a public video)
+#
+# Prints "PASS name" / "FAIL name: detail" / "SKIP name: reason" and a summary; exit 1 on any FAIL.
+# Portable: bash >= 3.2 (macOS), no GNU-only options.
+set -uo pipefail
+export LC_ALL=C PYTHONDONTWRITEBYTECODE=1
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PLUGIN="$(cd "$HERE/.." && pwd)"
+SCRIPTS="$PLUGIN/skills/video-recipe/scripts"
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/cooking-selftest.XXXXXX")
+trap 'rm -rf "$TMP"' EXIT
+export XDG_CONFIG_HOME="$TMP/config"
+unset COOKING_SKILLS_CONFIG RECIPES_DIR RECIPE_LANGUAGE YTDLP_COOKIES_FROM_BROWSER
+pass=0 fail=0 skip=0
+ok()   { echo "PASS $1"; pass=$((pass + 1)); }
+ko()   { echo "FAIL $1: $2"; fail=$((fail + 1)); }
+sk()   { echo "SKIP $1: $2"; skip=$((skip + 1)); }
+have() { command -v "$1" >/dev/null 2>&1; }
+SECTIONS=("$@")
+sec() {
+  local s
+  if [[ ${#SECTIONS[@]} -eq 0 ]]; then [[ $1 != online ]]; return; fi
+  for s in "${SECTIONS[@]}"; do [[ $s == "$1" ]] && return 0; done
+  return 1
+}
+
+# ------------------------------------------------------------------ core
+if sec core; then
+  have python3 && python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' \
+    && ok "core.python>=3.9" || ko "core.python>=3.9" "$(python3 --version 2>&1)"
+  for f in "$HERE/cooking-config" "$HERE/env_detect" "$HERE/selftest" "$SCRIPTS/fetch_video.py" \
+           "$SCRIPTS/frames.py" "$SCRIPTS/transcribe_audio.py"; do
+    [[ -x $f ]] || { ko "core.executable" "$f"; continue; }
+  done; ok "core.scripts-executable"
+  # Python 3.9 syntax (macOS system python): compile every script with the running interpreter,
+  # and refuse 3.10+ only syntax in the files that must run on 3.9.
+  bad=""
+  for f in "$HERE/cooking-config" "$HERE/env_detect" "$HERE/lib/cookingconfig.py" "$PLUGIN/hooks/permissions.py" \
+           "$SCRIPTS/fetch_video.py" "$SCRIPTS/frames.py"; do
+    python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read(), feature_version=(3, 9))' "$f" 2>/dev/null || bad="$bad $f"
+  done
+  [[ -z $bad ]] && ok "core.python39-syntax" || ko "core.python39-syntax" "$bad"
+  # nothing may write inside the plugin at run time
+  [[ -z $(find "$PLUGIN" -name __pycache__ -o -name '*.pyc' 2>/dev/null) ]] && ok "core.no-bytecode-in-plugin" \
+    || ko "core.no-bytecode-in-plugin" "$(find "$PLUGIN" -name __pycache__ | head -3)"
+  # privacy scan of another folder (an installed copy): only in the repository, not in an install
+  PS="$PLUGIN/../../tests/privacy_scan.sh"
+  if [[ -f $PS ]]; then
+    mkdir -p "$TMP/pscan"; echo "nothing personal" > "$TMP/pscan/clean.txt"
+    clean=$(PRIVACY_SCAN_ROOT="$TMP/pscan" bash "$PS" 2>&1); c1=$?
+    printf 'see ~/%s%s/x\n' Drop box > "$TMP/pscan/leak.txt"   # split so this file passes the scan
+    PRIVACY_SCAN_ROOT="$TMP/pscan" bash "$PS" >/dev/null 2>&1; c2=$?
+    [[ $c1 -eq 0 && $clean == *PRIVACY_SCAN_OK* && $c2 -eq 1 ]] && ok "privacy.scan-root" \
+      || ko "privacy.scan-root" "clean=$c1 leak=$c2"
+  else
+    sk "privacy.scan-root" "tests/privacy_scan.sh only exists in the repository"
+  fi
+fi
+
+# ------------------------------------------------------------------ config
+if sec config; then
+  CC="$HERE/cooking-config"
+  "$CC" set RECIPES_DIR "~/my recipes, ñ" >/dev/null && [[ $("$CC" get RECIPES_DIR) == "$HOME/my recipes, ñ" ]] \
+    && ok "config.set-get-tilde-spaces" || ko "config.set-get-tilde-spaces" "$("$CC" get RECIPES_DIR)"
+  [[ $(stat -c %a "$("$CC" path)" 2>/dev/null || stat -f %Lp "$("$CC" path)") == 600 ]] && ok "config.mode-600" || ko "config.mode-600" "not 600"
+  "$CC" set EVIL_KEY 1 >/dev/null 2>&1 && ko "config.reject-unknown-key" "accepted" || ok "config.reject-unknown-key"
+  "$CC" set RECIPE_LANGUAGE "$(printf 'es\nRECIPES_DIR=/x')" >/dev/null 2>&1 && ko "config.reject-multiline" "accepted" || ok "config.reject-multiline"
+  printf 'RECIPES_DIR=$(touch %s/pwned)\nRECIPE_LANGUAGE=`touch %s/pwned2`\nCOOKING_X="; touch %s/pwned3"\n' "$TMP" "$TMP" "$TMP" > "$("$CC" path)"
+  "$CC" show >/dev/null; "$CC" get RECIPES_DIR >/dev/null; "$CC" get COOKING_X >/dev/null
+  [[ ! -e $TMP/pwned && ! -e $TMP/pwned2 && ! -e $TMP/pwned3 ]] && ok "config.never-executed" || ko "config.never-executed" "a payload ran"
+  [[ $("$CC" get RECIPES_DIR) == '$(touch '* ]] && ok "config.value-literal" || ko "config.value-literal" "value altered"
+  RECIPE_LANGUAGE=fr "$CC" get RECIPE_LANGUAGE | grep -qx fr && ok "config.env-wins" || ko "config.env-wins" ""
+  : > "$("$CC" path)"
+  [[ $("$CC" setup-status video-recipe) == pending ]] && ok "config.setup-pending" || ko "config.setup-pending" ""
+  "$CC" setup-done video-recipe "no-ffmpeg" >/dev/null
+  [[ $("$CC" setup-status video-recipe) == "done "*"limitations=no-ffmpeg" ]] && ok "config.setup-done" || ko "config.setup-done" "$("$CC" setup-status video-recipe)"
+  "$CC" reset video-recipe >/dev/null; [[ $("$CC" setup-status video-recipe) == pending ]] && ok "config.reset" || ko "config.reset" ""
+  "$CC" setup-status nonsense >/dev/null 2>&1 && ko "config.unknown-skill" "accepted" || ok "config.unknown-skill"
+  [[ $("$CC" learnings-path) == "$XDG_CONFIG_HOME/claude-cooking-skills/learnings.md" ]] && ok "config.learnings-path" || ko "config.learnings-path" "$("$CC" learnings-path)"
+fi
+
+# ------------------------------------------------------------------ permission hook
+if sec hook; then
+  hk() { python3 -c 'import json,sys;print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1]}}))' "$1" \
+         | python3 -I "$PLUGIN/hooks/permissions.py" "$PLUGIN"; }
+  for c in "\"$HERE/env_detect\"" "\"$HERE/env_detect\" yt-dlp" "\"$HERE/cooking-config\" show" \
+           "\"$HERE/cooking-config\" get RECIPES_DIR" "\"$HERE/cooking-config\" setup-status video-recipe" \
+           "python3 -I \"$HERE/cooking-config\" learnings-path"; do
+    [[ $(hk "$c") == *'"allow"'* ]] || { ko "hook.allow" "$c"; continue; }
+  done; ok "hook.allow-read-only"
+  for c in "\"$HERE/cooking-config\" set RECIPES_DIR /x" "\"$HERE/cooking-config\" reset video-recipe" \
+           "\"$HERE/env_detect\" && rm -rf /tmp/x" "\"$HERE/env_detect\" | sh" "\"$HERE/env_detect\" \$(id)" \
+           "/elsewhere/cooking-skills/scripts/env_detect" \
+           "python3 -I \"$SCRIPTS/fetch_video.py\" probe https://example.org/v" \
+           "python3 -I \"$SCRIPTS/fetch_video.py\" fetch https://example.org/v /tmp/x"; do
+    [[ -z $(hk "$c") ]] || { ko "hook.no-decision" "$c"; continue; }
+  done; ok "hook.no-decision-for-other-commands"
+fi
+
+# ------------------------------------------------------------------ env_detect
+if sec envdetect; then
+  out=$("$HERE/env_detect"); code=$?
+  st=$(printf '%s\n' "$out" | tail -n 1)
+  printf '%s\n' "$out" | sed '$d' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert {"os","python","tools"} <= set(d)' \
+    && ok "envdetect.json" || ko "envdetect.json" "bad JSON"
+  [[ $st == "STATUS ok" && $code -eq 0 || $st == "STATUS degraded" && $code -eq 1 || $st == "STATUS missing" && $code -eq 5 ]] \
+    && ok "envdetect.status-and-exit ($st)" || ko "envdetect.status-and-exit" "$st / $code"
+  "$HERE/env_detect" yt-dlp | python3 -c 'import json,sys; assert "found" in json.load(sys.stdin)' && ok "envdetect.single-tool" || ko "envdetect.single-tool" ""
+  "$HERE/env_detect" nonsense >/dev/null 2>&1; [[ $? -eq 2 ]] && ok "envdetect.unknown-tool" || ko "envdetect.unknown-tool" ""
+  PATH="/nonexistent" "$(command -v python3)" -I "$HERE/env_detect" >/dev/null 2>&1; [[ $? -eq 5 ]] \
+    && ok "envdetect.missing-yt-dlp" || ko "envdetect.missing-yt-dlp" "exit not 5"
+fi
+
+# ------------------------------------------------------------------ fetch_video / parsers (offline fixtures)
+if sec scripts; then
+  if [[ -f $PLUGIN/tests/test_scripts.py ]]; then
+    while IFS= read -r line; do
+      case $line in PASS\ *) ok "scripts.${line#PASS }" ;; FAIL\ *) l=${line#FAIL }; ko "scripts.${l%%:*}" "${l#*: }" ;; *) echo "$line" ;; esac
+    done < <(python3 -I "$PLUGIN/tests/test_scripts.py" "$TMP/fixtures-out" 2>&1)
+  else
+    sk "scripts" "tests/ not present"
+  fi
+fi
+
+# ------------------------------------------------------------------ frames (needs ffmpeg)
+if sec frames; then
+  if have ffmpeg && have ffprobe; then
+    ffmpeg -nostdin -loglevel error -f lavfi -i testsrc=duration=12:size=640x360:rate=10 -pix_fmt yuv420p "$TMP/clip.mp4"
+    res=$(python3 -I "$SCRIPTS/frames.py" grab "$TMP/clip.mp4" "$TMP/fr" 00:01 3 0:05.5 9 1:00 | tail -n 1)
+    [[ $res == RESULT_OK* && -s $TMP/fr/mosaic.jpg ]] && ok "frames.grab-mosaic" || ko "frames.grab-mosaic" "$res"
+    [[ $res == *'"skipped": ["1:00"]'* ]] && ok "frames.skip-past-end" || ko "frames.skip-past-end" "$res"
+    w=$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$TMP/fr/mosaic.jpg")
+    [[ $w == 1280 ]] && ok "frames.mosaic-4-columns" || ko "frames.mosaic-4-columns" "width=$w"
+    res=$(python3 -I "$SCRIPTS/frames.py" grab "$TMP/clip.mp4" "$TMP/fr1" 2 | tail -n 1)
+    [[ $res == RESULT_OK* ]] && ok "frames.single-frame" || ko "frames.single-frame" "$res"
+    res=$(python3 -I "$SCRIPTS/frames.py" still "$TMP/clip.mp4" 0:04 "$TMP/assets dir/still ñ.jpg" | tail -n 1)
+    w=$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$TMP/assets dir/still ñ.jpg" 2>/dev/null)
+    [[ $res == RESULT_OK* && $w == 960 ]] && ok "frames.still-960" || ko "frames.still-960" "$res w=$w"
+    python3 -I "$SCRIPTS/frames.py" grab "$TMP/clip.mp4" "$TMP/fr2" "1:xx" >/dev/null 2>&1; [[ $? -eq 2 ]] \
+      && ok "frames.bad-time" || ko "frames.bad-time" "exit not 2"
+  else
+    sk "frames" "ffmpeg/ffprobe not installed"
+  fi
+fi
+
+# ------------------------------------------------------------------ online (opt-in)
+if sec online; then
+  URL="https://www.youtube.com/watch?v=jNQXAC9IVRw"   # "Me at the zoo", the first YouTube video
+  if have yt-dlp; then
+    res=$(python3 -I "$SCRIPTS/fetch_video.py" probe "$URL" 2>/dev/null | tail -n 1)
+    [[ $res == RESULT_OK*'"extractor": "Youtube"'* ]] && ok "online.probe-youtube" || ko "online.probe-youtube" "${res:0:300}"
+    res=$(python3 -I "$SCRIPTS/fetch_video.py" fetch "$URL" "$TMP/online" --language en --comments 0 2>/dev/null | tail -n 1)
+    [[ $res == RESULT_OK* && -s $TMP/online/transcript.md ]] && ok "online.fetch-youtube" || ko "online.fetch-youtube" "${res:0:300}"
+    res=$(python3 -I "$SCRIPTS/fetch_video.py" probe "https://example.com/not-a-video" 2>/dev/null | tail -n 1)
+    [[ $res == RESULT_ERROR* ]] && ok "online.unsupported-url" || ko "online.unsupported-url" "${res:0:300}"
+  else
+    sk "online" "yt-dlp not installed"
+  fi
+fi
+
+echo "SUMMARY pass=$pass fail=$fail skip=$skip"
+[[ $fail -eq 0 ]]

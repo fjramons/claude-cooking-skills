@@ -1,0 +1,24 @@
+{
+ "id": "123",
+ "title": "Tortilla",
+ "extractor_key": "Vimeo",
+ "webpage_url": "https://vimeo.com/123",
+ "creator": "Chef Test",
+ "release_date": "20190615",
+ "duration": 120,
+ "description": "",
+ "formats": [
+  {
+   "vcodec": null,
+   "ext": "mp4"
+  }
+ ],
+ "subtitles": {
+  "es-ES": [
+   {
+    "ext": "vtt"
+   }
+  ]
+ },
+ "automatic_captions": {}
+}

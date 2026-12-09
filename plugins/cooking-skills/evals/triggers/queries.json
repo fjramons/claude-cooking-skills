@@ -1,0 +1,18 @@
+[
+ {"query": "guárdame la receta de este vídeo https://www.youtube.com/watch?v=THkedZNqAyU", "expect": "video-recipe"},
+ {"query": "me ha pasado mi hermana este reel de instagram con unas croquetas de pollo, ¿me lo pasas a receta en la carpeta? https://www.instagram.com/reel/C1a2b3c4d5e/", "expect": "video-recipe"},
+ {"query": "add this tiktok to my recipes folder, the one with the crispy chickpeas: https://www.tiktok.com/@cookwithme/video/7311111111111111111", "expect": "video-recipe"},
+ {"query": "can you write down the recipe from this short? I keep my recipes as markdown here https://youtube.com/shorts/abcDEF12345", "expect": "video-recipe"},
+ {"query": "transcribe la receta de este vídeo de Karlos Arguiñano en Facebook y guárdala con las demás https://www.facebook.com/karguinano/videos/123456789012345/", "expect": "video-recipe"},
+ {"query": "¿cuánta harina lleva el bizcocho de este vídeo? quiero tenerlo apuntado para hacerlo el domingo https://youtu.be/xYz123AbC45", "expect": "video-recipe"},
+ {"query": "documenta esta receta de vimeo, es de un curso de cocina que hice: https://vimeo.com/123456789", "expect": "video-recipe"},
+ {"query": "¿funcionaría tu skill de recetas con un vídeo de Dailymotion? Tengo este de pot-au-feu https://www.dailymotion.com/video/x18gtg6", "expect": "video-recipe"},
+ {"query": "descárgame este vídeo de youtube en 1080p para verlo sin conexión en el avión https://www.youtube.com/watch?v=dQw4w9WgXcQ", "expect": "none"},
+ {"query": "hazme los subtítulos .srt de mi vídeo de cocina grabacion-cocina.mp4 para subirlo a youtube", "expect": "none"},
+ {"query": "convert my recipe 'Lentejas con chorizo.md' into a nicely formatted PDF to print", "expect": "none"},
+ {"query": "dame una receta de lentejas con chorizo para 4 personas, la típica de toda la vida", "expect": "none"},
+ {"query": "resume este vídeo de una charla sobre Kubernetes en 5 puntos https://www.youtube.com/watch?v=PH-2FfFD2PU", "expect": "none"},
+ {"query": "tengo una foto de una receta de un libro (receta-libro.jpg), ¿me la pasas a texto?", "expect": "none"},
+ {"query": "with yt-dlp, how do I download only the audio of a playlist as mp3?", "expect": "none"},
+ {"query": "escala la receta 'Garbanzos con huevo.md' de 1 a 4 raciones y haz la lista de la compra", "expect": "none"}
+]
