@@ -9,10 +9,18 @@
  {"query": "¿funcionaría tu skill de recetas con un vídeo de Dailymotion? Tengo este de pot-au-feu https://www.dailymotion.com/video/x18gtg6", "expect": "video-recipe"},
  {"query": "descárgame este vídeo de youtube en 1080p para verlo sin conexión en el avión https://www.youtube.com/watch?v=dQw4w9WgXcQ", "expect": "none"},
  {"query": "hazme los subtítulos .srt de mi vídeo de cocina grabacion-cocina.mp4 para subirlo a youtube", "expect": "none"},
- {"query": "convert my recipe 'Lentejas con chorizo.md' into a nicely formatted PDF to print", "expect": "none"},
+ {"query": "convert my recipe 'Lentejas con chorizo.md' into a nicely formatted PDF to print", "expect": "recipe-export"},
  {"query": "dame una receta de lentejas con chorizo para 4 personas, la típica de toda la vida", "expect": "none"},
  {"query": "resume este vídeo de una charla sobre Kubernetes en 5 puntos https://www.youtube.com/watch?v=PH-2FfFD2PU", "expect": "none"},
  {"query": "tengo una foto de una receta de un libro (receta-libro.jpg), ¿me la pasas a texto?", "expect": "none"},
  {"query": "with yt-dlp, how do I download only the audio of a playlist as mp3?", "expect": "none"},
- {"query": "escala la receta 'Garbanzos con huevo.md' de 1 a 4 raciones y haz la lista de la compra", "expect": "none"}
+ {"query": "escala la receta 'Garbanzos con huevo.md' de 1 a 4 raciones y haz la lista de la compra", "expect": "none"},
+ {"query": "pásame 'Goulash húngaro en Crockpot.md' a PDF, que lo quiero imprimir y pegar en la nevera", "expect": "recipe-export"},
+ {"query": "hazme un Word con la receta de 'Cocido madrileño.md' para mandársela a mi madre, que quiere cambiarle cosas", "expect": "recipe-export"},
+ {"query": "junta todas las recetas de la carpeta Guisos en un recetario en PDF con índice, se lo quiero regalar a mi hermano por Navidad", "expect": "recipe-export"},
+ {"query": "can you make a little cookbook PDF out of 'Roast chicken.md', 'Shepherds pie.md' and 'Apple crumble.md'? title it 'Sunday lunches'", "expect": "recipe-export"},
+ {"query": "la receta de los garbanzos que acabas de guardar, ¿me la dejas maquetada bonita como de libro de cocina?", "expect": "recipe-export"},
+ {"query": "convierte el informe 'Resultados Q3.md' a Word con la plantilla corporativa de la empresa", "expect": "none"},
+ {"query": "pásame a PDF este Excel de la lista de la compra semanal (compra.xlsx)", "expect": "none"},
+ {"query": "tengo la receta del bizcocho en un PDF escaneado (bizcocho.pdf), ¿me la pasas a markdown para guardarla con las demás?", "expect": "none"}
 ]

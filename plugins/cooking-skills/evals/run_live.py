@@ -5,10 +5,12 @@ Runs the eval cases of this folder with real network access, outside the `claude
 sandbox. That sandbox sends traffic through a proxy that refuses video sites and does not see
 tools installed outside the system folders, so the video-recipe cases cannot pass there.
 
-For each case: a fresh temporary working folder; `claude -p <prompt.md body>` with the plugin
-loaded from --plugin-dir (default: this plugin) and the case's allowed tools; then every grader in
-graders/*.md is judged by `claude -p --model <judge>` from a condensed trace (tool calls, results,
-final answer) plus the list and contents of the Markdown files left in the folder.
+For each case: a fresh temporary working folder (holding a copy of the case's files/, if any);
+`claude -p <prompt.md body>` with the plugin loaded from --plugin-dir (default: this plugin) and
+the case's allowed tools; then every grader in graders/*.md is judged by
+`claude -p --model <judge>` from a condensed trace (tool calls, results, final answer) plus the
+list and contents of the Markdown files left in the folder (and the text of PDFs and the styles
+of .docx files).
 Results: DIR/<case>/{trace.jsonl,workspace/,grades.json} and a summary on stdout.
 
 Real, billed model runs (a recipe with its review costs roughly 1-3 USD). The runs use your own
@@ -76,6 +78,22 @@ def workspace_summary(ws):
     for p in sorted(ws.rglob("*")):
         if p.is_file():
             parts.append(f"FILE {p.relative_to(ws)} ({p.stat().st_size} bytes)")
+    for p in sorted(ws.rglob("*.pdf")):
+        if shutil.which("pdftotext"):
+            info = subprocess.run(["pdfinfo", str(p)], capture_output=True, text=True).stdout
+            pages = re.search(r"^Pages:\s+(\d+)", info, re.M)
+            txt = subprocess.run(["pdftotext", "-layout", str(p), "-"], capture_output=True, text=True).stdout
+            parts.append(f"\n===== TEXT OF {p.relative_to(ws)} ({pages.group(1) if pages else '?'} pages) =====\n{txt[:6000]}")
+    for p in sorted(ws.rglob("*.docx")):
+        import zipfile
+        try:
+            xml = zipfile.ZipFile(p).read("word/document.xml").decode("utf-8", "replace")
+            styles = sorted(set(re.findall(r'w:pStyle w:val="([^"]+)"', xml)))
+            breaks = xml.count('w:type="page"')
+            parts.append(f"\n===== {p.relative_to(ws)}: paragraph styles {styles}; page breaks {breaks}; "
+                         f"TOC field {'yes' if 'TOC ' in xml else 'no'} =====")
+        except (OSError, KeyError, zipfile.BadZipFile) as e:
+            parts.append(f"\n===== {p.relative_to(ws)}: unreadable docx ({e}) =====")
     for p in sorted(ws.glob("*.md")):
         parts.append(f"\n===== CONTENT OF {p.name} =====\n{p.read_text(encoding='utf-8', errors='replace')[:12000]}")
     return "\n".join(parts) or "(the working folder is empty)"
@@ -111,7 +129,10 @@ def run_case(case_dir, out_root, plugin_dir, judge_model):
     out.mkdir(parents=True)
     with tempfile.TemporaryDirectory(prefix="cooking-live-") as tmp:
         ws = Path(tmp) / "recipes"
-        ws.mkdir()
+        if (case_dir / "files").is_dir():          # input files of the case (claude plugin eval layout)
+            shutil.copytree(case_dir / "files", ws)
+        else:
+            ws.mkdir()
         env = dict(os.environ, XDG_CONFIG_HOME=str(Path(tmp) / "config"))
         cmd = ["claude", "-p", prompt, "--plugin-dir", str(plugin_dir), "--output-format", "stream-json",
                "--verbose", "--permission-mode", "acceptEdits", "--max-turns", meta.get("max_turns", "90")]

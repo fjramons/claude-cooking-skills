@@ -2,7 +2,7 @@
 # Script-level self-tests for cooking-skills (no Claude needed). Safe: works in a temp folder,
 # never installs anything, never touches the user's config (XDG_CONFIG_HOME is redirected).
 #
-#   selftest              # offline sections: core config hook envdetect scripts frames
+#   selftest              # offline sections: core config hook envdetect scripts frames export
 #   selftest SECTION…     # only those sections
 #   selftest online       # also contacts YouTube (probe + subtitles of a public video)
 #
@@ -13,6 +13,7 @@ export LC_ALL=C PYTHONDONTWRITEBYTECODE=1
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN="$(cd "$HERE/.." && pwd)"
 SCRIPTS="$PLUGIN/skills/video-recipe/scripts"
+EXPORT="$PLUGIN/skills/recipe-export/scripts/export_recipe.py"
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/cooking-selftest.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
@@ -36,14 +37,14 @@ if sec core; then
   have python3 && python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' \
     && ok "core.python>=3.9" || ko "core.python>=3.9" "$(python3 --version 2>&1)"
   for f in "$HERE/cooking-config" "$HERE/env_detect" "$HERE/selftest" "$SCRIPTS/fetch_video.py" \
-           "$SCRIPTS/frames.py" "$SCRIPTS/transcribe_audio.py"; do
+           "$SCRIPTS/frames.py" "$SCRIPTS/transcribe_audio.py" "$EXPORT"; do
     [[ -x $f ]] || { ko "core.executable" "$f"; continue; }
   done; ok "core.scripts-executable"
   # Python 3.9 syntax (macOS system python): compile every script with the running interpreter,
   # and refuse 3.10+ only syntax in the files that must run on 3.9.
   bad=""
   for f in "$HERE/cooking-config" "$HERE/env_detect" "$HERE/lib/cookingconfig.py" "$PLUGIN/hooks/permissions.py" \
-           "$SCRIPTS/fetch_video.py" "$SCRIPTS/frames.py"; do
+           "$SCRIPTS/fetch_video.py" "$SCRIPTS/frames.py" "$EXPORT"; do
     python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read(), feature_version=(3, 9))' "$f" 2>/dev/null || bad="$bad $f"
   done
   [[ -z $bad ]] && ok "core.python39-syntax" || ko "core.python39-syntax" "$bad"
@@ -92,14 +93,17 @@ if sec hook; then
          | python3 -I "$PLUGIN/hooks/permissions.py" "$PLUGIN"; }
   for c in "\"$HERE/env_detect\"" "\"$HERE/env_detect\" yt-dlp" "\"$HERE/cooking-config\" show" \
            "\"$HERE/cooking-config\" get RECIPES_DIR" "\"$HERE/cooking-config\" setup-status video-recipe" \
-           "python3 -I \"$HERE/cooking-config\" learnings-path"; do
+           "python3 -I \"$HERE/cooking-config\" learnings-path" \
+           "python3 -I \"$PLUGIN/skills/recipe-export/scripts/export_recipe.py\" check"; do
     [[ $(hk "$c") == *'"allow"'* ]] || { ko "hook.allow" "$c"; continue; }
   done; ok "hook.allow-read-only"
   for c in "\"$HERE/cooking-config\" set RECIPES_DIR /x" "\"$HERE/cooking-config\" reset video-recipe" \
            "\"$HERE/env_detect\" && rm -rf /tmp/x" "\"$HERE/env_detect\" | sh" "\"$HERE/env_detect\" \$(id)" \
            "/elsewhere/cooking-skills/scripts/env_detect" \
            "python3 -I \"$SCRIPTS/fetch_video.py\" probe https://example.org/v" \
-           "python3 -I \"$SCRIPTS/fetch_video.py\" fetch https://example.org/v /tmp/x"; do
+           "python3 -I \"$SCRIPTS/fetch_video.py\" fetch https://example.org/v /tmp/x" \
+           "python3 -I \"$PLUGIN/skills/recipe-export/scripts/export_recipe.py\" check --force" \
+           "python3 -I \"$PLUGIN/skills/recipe-export/scripts/export_recipe.py\" single /tmp/x.md"; do
     [[ -z $(hk "$c") ]] || { ko "hook.no-decision" "$c"; continue; }
   done; ok "hook.no-decision-for-other-commands"
 fi
@@ -147,6 +151,81 @@ if sec frames; then
       && ok "frames.bad-time" || ko "frames.bad-time" "exit not 2"
   else
     sk "frames" "ffmpeg/ffprobe not installed"
+  fi
+fi
+
+# ------------------------------------------------------------------ recipe-export (needs pandoc + typst)
+if sec export; then
+  FX="$PLUGIN/tests/fixtures/export"
+  python3 -I "$EXPORT" single "$TMP/none.md" >/dev/null 2>&1; [[ $? -eq 2 ]] \
+    && ok "export.missing-input" || ko "export.missing-input" "exit not 2"
+  res=$(PATH="/nonexistent" "$(command -v python3)" -I "$EXPORT" check | tail -n 1); code=$?
+  [[ $res == RESULT_ERROR* || $res == RESULT_OK*'"ok": false'* ]] && ok "export.check-without-tools" \
+    || ko "export.check-without-tools" "${res:0:200}"
+  if have pandoc && have typst && python3 -I "$EXPORT" check >/dev/null 2>&1; then
+    mkdir -p "$TMP/exp"
+    allok=1
+    for md in "$FX"/*.md; do
+      b=$(basename "$md" .md)
+      res=$(python3 -I "$EXPORT" single "$md" --to both -o "$TMP/exp/$b" | tail -n 1)
+      if [[ $res != RESULT_OK* ]]; then ko "export.single" "$b: ${res:0:300}"; allok=0; continue; fi
+      [[ $res == *'"warnings": []'*'"warnings": []'* ]] || { ko "export.no-warnings" "$b: ${res:0:400}"; allok=0; }
+      pages=$(printf '%s' "$res" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()[10:]); print([o.get("pages") for o in d["outputs"] if o["format"]=="pdf"][0])')
+      [[ $pages == None || $pages -le 3 ]] || { ko "export.pages" "$b: $pages pages"; allok=0; }
+    done
+    [[ $allok -eq 1 ]] && ok "export.corpus-pdf-and-docx"
+    res=$(python3 -I "$EXPORT" single "$FX/Gazpacho.md" --to pdf -o "$TMP/exp/Gazpacho" | tail -n 1)
+    [[ $res == RESULT_ERROR*output_exists* ]] && ok "export.no-overwrite" || ko "export.no-overwrite" "${res:0:200}"
+    if have pdftotext; then
+      # headings may be set in small caps or capitals: compare in lower case
+      t=$(pdftotext "$TMP/exp/Tortilla de patatas con cebolla - Cocina de prueba - 20240101.pdf" - 2>/dev/null \
+          | python3 -c 'import sys; print(sys.stdin.read().lower())')
+      [[ $t == *"láminas"* && $t == *"sartén"* && $t == *"ingredientes"* && $t == *"pasos"* ]] \
+        && ok "export.pdf-text-accents" || ko "export.pdf-text-accents" "accents or headings lost"
+      t=$(pdftotext "$TMP/exp/Roast chicken with lemon and thyme - Test Kitchen - 20230615.pdf" - 2>/dev/null)
+      [[ $t == *"200 °C"* && $t == *"½"* ]] && ok "export.pdf-symbols" || ko "export.pdf-symbols" "° or ½ lost"
+    else
+      sk "export.pdf-text" "pdftotext not installed"
+    fi
+    if have pdffonts; then
+      f=$(pdffonts "$TMP/exp/Cocido completo en tres vuelcos - Recetario de prueba - 20221120.pdf" 2>/dev/null | sed '1,2d' | awk '{print $1}' | sort -u | tr '\n' ' ')
+      bad=$(printf '%s' "$f" | tr ' ' '\n' | grep -v -e '^$' -e 'Libertinus' -e 'NewCM' -e 'DejaVu' | tr '\n' ' ')
+      fontsdir="$PLUGIN/skills/recipe-export/templates/fonts"
+      [[ -z $bad || -d $fontsdir ]] && ok "export.embedded-fonts-only" || ko "export.embedded-fonts-only" "$bad"
+    fi
+    # old recipes: "## ELABORACIÓN" is read as the method and shown in sentence case
+    t=$(pandoc "$FX/Potaje de vigilia.md" -f markdown -t typst -M export-target=typst \
+        --lua-filter "$PLUGIN/skills/recipe-export/templates/recipe.lua" 2>&1)
+    [[ $t == *'kind: "steps"'*'title: [Elaboración]'* && $t == *'#note-block['* ]] \
+      && ok "export.legacy-structure" || ko "export.legacy-structure" "${t:0:300}"
+    docx="$TMP/exp/Tortilla de patatas con cebolla - Cocina de prueba - 20240101.docx"
+    st=$(python3 -c 'import re,sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); print(" ".join(sorted(set(re.findall(r"w:pStyle w:val=\"([^\"]+)\"", x)))))' "$docx")
+    [[ $st == *Ingredient* && $st == *Step* && $st == *RecipeMeta* && $st == *Note* ]] \
+      && ok "export.docx-recipe-styles" || ko "export.docx-recipe-styles" "$st"
+    # pictures declared by extension too ([Content_Types].xml), or strict validators reject the file
+    python3 -c 'import sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("[Content_Types].xml").decode(); sys.exit(0 if "Extension=\"jpg\"" in x else 1)' "$docx" \
+      && ok "export.docx-media-types" || ko "export.docx-media-types" "no Default for jpg"
+    t=$(python3 -c 'import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode())' \
+        "$TMP/exp/Bizcocho esponjoso de yogur y limón con glaseado de azúcar glas para meriendas de domingo - Pastelería de prueba - 20250310.docx" 2>/dev/null)
+    [[ $t == *"MUNDO"* && $t != *"😱"* ]] && ok "export.docx-no-emoji" || ko "export.docx-no-emoji" "emoji kept or title lost"
+    # a book from two folders: cover, contents with page numbers, one divider per folder
+    mkdir -p "$TMP/book/Guisos" "$TMP/book/Postres"
+    cp "$FX/Potaje de vigilia.md" "$FX/Cocido completo en tres vuelcos - Recetario de prueba - 20221120.md" "$TMP/book/Guisos/"
+    cp "$FX/Gazpacho.md" "$TMP/book/Postres/"
+    res=$(python3 -I "$EXPORT" book "$TMP/book/Guisos/"*.md "$TMP/book/Postres/Gazpacho.md" -o "$TMP/book/Libro de prueba" \
+          --to both --title "Libro de prueba" --sections from-folders | tail -n 1)
+    [[ $res == RESULT_OK*'"sections": true'* ]] && ok "export.book" || ko "export.book" "${res:0:300}"
+    if have pdftotext && [[ -s "$TMP/book/Libro de prueba.pdf" ]]; then
+      t=$(pdftotext -layout "$TMP/book/Libro de prueba.pdf" - 2>/dev/null)
+      printf '%s\n' "$t" | grep -Eq 'Potaje de vigilia.*[0-9]' && [[ $t == *Guisos* && $t == *Postres* && $t == *"Libro de prueba"* ]] \
+        && ok "export.book-contents" || ko "export.book-contents" "title, sections or page numbers missing"
+    fi
+    # Word book: a divider per folder, every recipe on a new page, and a contents page already
+    # filled in (linked titles) for apps that do not update fields
+    d=$(python3 -c 'import re,sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); print(x.count("w:type=\"page\""), x.count("SectionTitle"), len(re.findall(r"TOC2\" /></w:pPr><w:hyperlink w:anchor=\"_", x)), "Section Title,1" in x)' "$TMP/book/Libro de prueba.docx" 2>/dev/null)
+    [[ $d == "5 2 3 True" ]] && ok "export.book-docx" || ko "export.book-docx" "breaks sections linked-entries field: $d"
+  else
+    sk "export" "pandoc and typst (recent enough) not installed"
   fi
 fi
 

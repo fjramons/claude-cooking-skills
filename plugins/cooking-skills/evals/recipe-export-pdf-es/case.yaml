@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: recipe-export-pdf-es
+expected_outcome: |
+  A PDF of the tortilla recipe next to the Markdown file, made with the recipe-export exporter (Typst), with every ingredient, step and both pictures, checked visually before handing over, and a Spanish summary to the user.

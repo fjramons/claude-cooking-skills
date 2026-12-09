@@ -47,8 +47,14 @@ Full steps, when something is missing:
    `yt-dlp` (required: metadata, subtitles, downloads), `ffmpeg`/`ffprobe` (frames and audio),
    `uv` (only for the bundled transcription fallback), a JavaScript runtime such as `deno` (recent
    yt-dlp versions use it for YouTube; without it some videos fail or give fewer formats).
+   For `recipe-export`, only `pandoc` (≥ 3.1.2) and `typst` (≥ 0.12) matter (`env_detect` shows
+   them as `recipe_export`; `export_recipe.py check` tests the versions).
 2. Propose only the steps that fit their platform, and **ask before installing anything**:
    - macOS (Homebrew): `brew install yt-dlp ffmpeg deno uv`.
+     For recipe-export: `brew install pandoc typst` (also Homebrew on Linux).
+   - Linux without administrator rights, recipe-export: pandoc's release tarball unpacked into
+     `~/.local` (distribution packages are often older than 3.1.2), and Typst with
+     `cargo install --locked typst-cli` or its release binary in `~/.local/bin`.
    - Linux without administrator rights: `uv tool install yt-dlp` or `pipx install yt-dlp`
      (distribution packages of yt-dlp are often months old), the official `uv` installer
      (`curl -LsSf https://astral.sh/uv/install.sh | sh`), and Homebrew on Linux if the user has it.

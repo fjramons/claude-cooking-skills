@@ -10,10 +10,11 @@ when the script path resolves to this plugin's own copy:
 |---|---|
 | `…/scripts/env_detect [tool]` | Looks for yt-dlp, ffmpeg, uv… and prints versions |
 | `…/scripts/cooking-config path\|show\|get\|setup-status\|learnings-path` | Reads the configuration |
+| `python3 -I …/skills/recipe-export/scripts/export_recipe.py check` | Prints the pandoc and Typst versions |
 
 For anything else the hook gives no decision, so Claude Code asks as usual: `fetch_video.py`
 (it contacts the video site), `frames.py`, `transcribe_audio.py` (it may download packages and a
-model), configuration changes, installs. Your own `deny` and `ask` rules always win over the hook.
+model), `export_recipe.py single|book` (it writes files), configuration changes, installs. Your own `deny` and `ask` rules always win over the hook.
 
 ## Optional rules you may add
 
@@ -26,7 +27,8 @@ use a wildcard:
   "permissions": {
     "allow": [
       "Bash(python3 -I */cooking-skills/skills/video-recipe/scripts/fetch_video.py *)",
-      "Bash(python3 -I */cooking-skills/skills/video-recipe/scripts/frames.py *)"
+      "Bash(python3 -I */cooking-skills/skills/video-recipe/scripts/frames.py *)",
+      "Bash(python3 -I */cooking-skills/skills/recipe-export/scripts/export_recipe.py *)"
     ],
     "ask": [
       "Bash(*--cookies-from-browser*)"

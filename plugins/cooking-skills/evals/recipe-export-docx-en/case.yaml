@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: recipe-export-docx-en
+expected_outcome: |
+  A Word file of the roast chicken recipe next to the Markdown file, built on the plugin's reference.docx with its recipe styles, and an English answer that says the Word file was or was not visually checked.

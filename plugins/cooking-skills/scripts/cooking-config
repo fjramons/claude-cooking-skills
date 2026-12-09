@@ -11,7 +11,7 @@
   cooking-config reset SKILL              # forget setup + accepted limitations for SKILL
   cooking-config learnings-path           # local inbox for lessons learned while using the skills
 
-Skill names: video-recipe. Keys: RECIPES_DIR, RECIPE_*, COOKING_*, YTDLP_*, WHISPER_*,
+Skill names: video-recipe, recipe-export. Keys: RECIPES_DIR, RECIPE_*, COOKING_*, YTDLP_*, WHISPER_*,
 SETUP_DONE_*, ACCEPTED_LIMITATIONS_*. Messages are short English.
 """
 import datetime
@@ -22,7 +22,7 @@ sys.dont_write_bytecode = True  # never write __pycache__ inside the plugin
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import cookingconfig as cc  # noqa: E402
 
-SKILLS = ("video-recipe",)
+SKILLS = ("video-recipe", "recipe-export")
 
 
 def skill_key(prefix: str, skill: str) -> str:

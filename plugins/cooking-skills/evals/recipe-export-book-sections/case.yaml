@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: recipe-export-book-sections
+expected_outcome: |
+  One PDF book titled "Recetas de la familia" with a cover, a table of contents with page numbers, a divider per folder (Guisos, Postres) and the three recipes, each starting on a new page; a Spanish summary to the user.

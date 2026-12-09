@@ -16,7 +16,7 @@ plugins/cooking-skills/
 ├── scripts/lib/cookingconfig.py                  # config reader/writer (Python, standard library)
 ├── scripts/selftest                              # offline script tests (+ `selftest online`)
 ├── tests/test_scripts.py, tests/fixtures/        # offline fixtures (synthetic, no personal data)
-├── skills/<skill>/{SKILL.md,scripts/,references/}
+├── skills/<skill>/{SKILL.md,scripts/,references/[,templates/]}
 └── evals/<skill>-<case>/{prompt.md,case.yaml,graders/}, evals/run_live.py, evals/triggers/
 ```
 
@@ -26,7 +26,8 @@ plugins/cooking-skills/
   `[<script>] ERROR:`, warnings with `[<script>] WARNING:`. Scripts never translate: Claude relays
   them in the user's language.
 - **Machine-readable results:** one final line `RESULT_OK {json}` or `RESULT_ERROR {json}`
-  (`"error"`: `login_required`, `blocked`, `unsupported_url`, `unavailable`, `network`, `no_media`, `failed`),
+  (`"error"`: `login_required`, `blocked`, `unsupported_url`, `unavailable`, `network`, `no_media`, `failed`;
+  recipe-export: `bad_arguments`, `output_exists`, `missing_tool`, `pandoc_failed`, `typst_failed`),
   and `STATUS ok|degraded|missing` for environment checks. Exit codes: 0 ok, 1 degraded/failed,
   2 usage error, 3 needs the user (a login, or an IP or geo block), 5 tool missing.
 - **Python ≥ 3.9** (macOS system Python) with the standard library for everything that runs with

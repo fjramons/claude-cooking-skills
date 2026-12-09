@@ -2,7 +2,7 @@
 """Environment detection for cooking-skills (read-only, JSON on stdout).
 
   env_detect            # everything
-  env_detect TOOL       # one of: yt-dlp ffmpeg ffprobe uv deno node python
+  env_detect TOOL       # one of: yt-dlp ffmpeg ffprobe uv deno node pandoc typst python
 
 Last line: STATUS ok|degraded|missing
   ok        yt-dlp, ffmpeg, ffprobe, deno and python >= 3.9 found (uv is optional)
@@ -10,6 +10,8 @@ Last line: STATUS ok|degraded|missing
             no deno (yt-dlp's default JavaScript runtime, needed for full YouTube support),
             or yt-dlp older than ~60 days (site extractors break often)
   missing   yt-dlp or a suitable python missing
+The status is video-recipe's. recipe-export only needs pandoc and typst: see "recipe_export" in the
+JSON (true when both are present; export_recipe.py check also tests their minimum versions).
 Exit code: 0 ok, 1 degraded, 5 missing. Never installs anything.
 """
 from __future__ import annotations
@@ -23,9 +25,10 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
-TOOLS = ("yt-dlp", "ffmpeg", "ffprobe", "uv", "deno", "node")
+TOOLS = ("yt-dlp", "ffmpeg", "ffprobe", "uv", "deno", "node", "pandoc", "typst")
 VERSION_ARGS = {"yt-dlp": ["--version"], "ffmpeg": ["-version"], "ffprobe": ["-version"],
-                "uv": ["--version"], "deno": ["--version"], "node": ["--version"]}
+                "uv": ["--version"], "deno": ["--version"], "node": ["--version"],
+                "pandoc": ["--version"], "typst": ["--version"]}
 STALE_DAYS = 60
 
 
@@ -89,6 +92,7 @@ def main(argv: list) -> int:
         "package_manager": next((pm for pm in ("brew", "apt", "dnf", "pacman", "zypper", "pipx")
                                  if shutil.which(pm)), ""),
         "js_runtime": next((t for t in ("deno", "node") if tools[t]["found"]), ""),
+        "recipe_export": tools["pandoc"]["found"] and tools["typst"]["found"],
     }
     if not tools["yt-dlp"]["found"] or not py_ok:
         status, code = "missing", 5

@@ -6,12 +6,14 @@ plain Markdown files.
 | Skill | What it does | Main requirements |
 |---|---|---|
 | **video-recipe** | Turns a cooking video into a cookbook-quality Markdown recipe in your recipes folder: it reads the subtitles (or transcribes the audio locally), the description, the author's pinned comments, any recipe page linked from the description and frames of the video, writes the recipe (with 1-3 well chosen pictures when they help), and has a second agent review it adversarially against the source before it is final. YouTube and Shorts, plus TikTok, Facebook, Instagram, Vimeo, Dailymotion and the other sites yt-dlp supports. | `yt-dlp`, `ffmpeg`, Python ≥ 3.9; `deno` for full YouTube support; `uv` only for local transcription |
+| **recipe-export** | Turns Markdown recipes into an A4, cookbook-style PDF (typeset with Typst) or an editable Word file: one recipe, or many as a recipe book with cover, table of contents and a divider per folder. Works with the recipes video-recipe writes and with older, looser ones. | `pandoc` ≥ 3.1.2, `typst` ≥ 0.12, Python ≥ 3.9 |
 
 The skill talks to you in **your language** and writes recipes in the language you choose
 (`RECIPE_LANGUAGE`). The files of the skill are in English.
 
 Example requests: "save the recipe from https://youtu.be/…", "add this TikTok to my recipes",
-"guárdame la receta de este vídeo: …", "would this work with a Vimeo link?".
+"guárdame la receta de este vídeo: …", "would this work with a Vimeo link?", "pásame esta receta a
+PDF", "make a Word file of the goulash", "junta mis guisos en un recetario".
 
 ## How a recipe is made
 
@@ -28,12 +30,26 @@ Example requests: "save the recipe from https://youtu.be/…", "add this TikTok 
 
 File names: `<Dish> - <Author> - <YYYYMMDD>.md` (publication date), pictures in `assets/`.
 
+## Printing and sharing recipes
+
+`recipe-export` lays out a recipe like a page of a cookbook: a data card with servings and times,
+the ingredients in a tinted panel with the quantities in bold, numbered steps, notes set apart,
+the pictures under their steps. PDFs use only the fonts built into Typst, so they look the same on
+any computer; Word files use named styles (`Ingredient`, `Step`, `Note`…) so they stay easy to
+edit. A book gets a cover, a table of contents with page numbers and the recipe's name as the
+running head. Files are written next to the recipe (or where you say) and never overwritten
+without asking.
+
+The look lives in `plugins/cooking-skills/skills/recipe-export/templates/`; changes to it go
+through the review described in CONTRIBUTING.
+
 ## Platforms
 
 | | Linux | macOS |
 |---|---|---|
 | Status | Supported and tested | **Experimental, not tested** |
 | Install the tools | `uv tool install yt-dlp` (or pipx), ffmpeg from your distribution or Homebrew | `brew install yt-dlp ffmpeg deno uv` |
+| For recipe-export | `brew install pandoc typst`, or the release binaries in `~/.local/bin` | `brew install pandoc typst` |
 | Local transcription | CPU (int8); NVIDIA GPU optional | CPU (int8) |
 | Browser cookies (optional) | Firefox, Chrome, Chromium, Brave… | Same, plus Safari (needs Full Disk Access) |
 

@@ -5,6 +5,7 @@ Allowed without a prompt (exact shape, single command, no shell operators, and o
 script path resolves to this plugin's own copy):
   <plugin>/scripts/env_detect [tool]
   <plugin>/scripts/cooking-config path|show|learnings-path|get KEY [DEFAULT]|setup-status SKILL
+  <plugin>/skills/recipe-export/scripts/export_recipe.py check   (tool versions only)
 
 Everything else (downloads, probes that contact a site, transcription, config changes) gets no
 decision from this hook, so Claude Code's normal permission flow applies. A user's deny/ask rules
@@ -46,6 +47,8 @@ def decide(cmd: str, root: str) -> str | None:
         if sub in (["path"], ["show"], ["learnings-path"]) or (sub[0] == "get" and len(sub) in (2, 3)) \
                 or (sub[0] == "setup-status" and len(sub) == 2):
             return "cooking-config read-only query"
+    if first == real(os.path.join(root, "skills/recipe-export/scripts/export_recipe.py")) and argv[1:] == ["check"]:
+        return "export_recipe.py check is read-only"
     return None
 
 

@@ -1,12 +1,12 @@
 {
   "name": "cooking-skills",
-  "version": "0.1.1",
-  "description": "Turn cooking videos (YouTube and any other site yt-dlp supports) into cookbook-quality Markdown recipes, using subtitles or a local transcription, the description, the author's comments and video frames, with an adversarial review by a second agent. Linux; macOS experimental.",
+  "version": "0.2.0",
+  "description": "Turn cooking videos (YouTube and any other site yt-dlp supports) into cookbook-quality Markdown recipes, using subtitles or a local transcription, the description, the author's comments and video frames, with an adversarial review by a second agent; and export recipes to cookbook-style PDF (Typst) or Word, one by one or as a recipe book. Linux; macOS experimental.",
   "author": {
     "name": "claude-cooking-skills contributors"
   },
   "license": "MIT",
-  "keywords": ["cooking", "recipe", "youtube", "yt-dlp", "video", "transcription", "markdown"],
+  "keywords": ["cooking", "recipe", "youtube", "yt-dlp", "video", "transcription", "markdown", "pdf", "docx", "typst", "cookbook"],
   "network": {
     "hosts": [
       "youtube.com",

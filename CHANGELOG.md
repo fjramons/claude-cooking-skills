@@ -2,6 +2,32 @@
 
 All notable changes to `cooking-skills`. Versions follow [semver](https://semver.org).
 
+## [0.2.0] - 2026-12-09
+
+### recipe-export (new)
+- Exports Markdown recipes to an A4, cookbook-style PDF (pandoc + Typst, fonts embedded in Typst
+  only, so the PDF looks the same on every computer) and to Word (`reference.docx` with named
+  recipe styles), one recipe or a whole book with cover, table of contents with page numbers,
+  running heads and optional section dividers per folder (`export_recipe.py single|book`).
+- `recipe.lua` reads the recipe's structure (title, source, metadata card, ingredients with their
+  quantities, steps, notes, pictures) for both formats, including older recipes with uppercase
+  headings (`INGREDIENTES`, `ELABORACIÓN`), a loose `**NOTA:**` or no title.
+- The templates were tuned with a maintainers' review loop, `references/template-gauntlet-prompt.md`:
+  an art-director agent renders a hard corpus (`tests/fixtures/export/`), criticises it against 20
+  criteria and adjusts the templates; a second agent checks the result without editing.
+- Never overwrites a file without `--force`; never installs pandoc or Typst on its own.
+
+### video-recipe
+- At the end, offers a PDF or Word copy of the new recipe through recipe-export.
+
+### Plugin
+- `env_detect` reports pandoc and Typst (`recipe_export`); `cooking-config` knows the new skill;
+  the permission hook lets `export_recipe.py check` run without a prompt.
+- `selftest export` renders the corpus (PDF and Word, single and book) and checks text, accents,
+  fonts, styles, contents and page breaks; new activation phrases and three behavioural cases.
+- `run_live.py` copies a case's `files/` into the working folder and shows the judge the text of
+  PDFs and the styles of .docx files.
+
 ## [0.1.1] - 2026-12-09
 
 ### video-recipe

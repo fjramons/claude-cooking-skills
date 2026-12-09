@@ -151,5 +151,7 @@ Launch a `general-purpose` subagent with the text of `references/gauntlet-prompt
 3. Tell the user, in their language: file created, source and transcript used (subtitles, speech
    recognition, or none), verdict, changes applied, findings rejected, doubts the material could not
    settle, and anything that needed their approval (cookies, downloads).
+   End with one line offering a print-ready PDF or a Word copy of the recipe (the `recipe-export`
+   skill of this plugin); export only if they say yes.
 4. Lessons (`common.md` §4): if something went wrong or a site behaved in a new way, say so in one
    line at the end and propose the improvement (for a new site, an entry in `references/sources.md`).

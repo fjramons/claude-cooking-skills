@@ -22,11 +22,29 @@ task, and then propose the improvement (`plugins/cooking-skills/references/commo
    - `claude plugin validate . --strict`
    - `tests/privacy_scan.sh` (no personal paths, names or metadata)
    - the evals of the skill you touched: `plugins/cooking-skills/evals/run_live.py --case 'video-recipe-*'`
+     (or `--case 'recipe-export-*'`)
      (see "Evals and the network" below), and the activation set when you changed a description:
      `plugins/cooking-skills/evals/triggers/run_triggers.py`
 7. Reload: `/reload-plugins` for a local marketplace or `--plugin-dir`; for a git marketplace,
    `/plugin marketplace update` and `/plugin update cooking-skills@claude-cooking-skills`.
 8. Open a pull request.
+
+## Changing the look of recipe-export
+
+The templates (`plugins/cooking-skills/skills/recipe-export/templates/`) are design work, and a
+change that fixes one recipe easily breaks another. After any change to them:
+
+1. Regenerate `reference.docx` if you touched `build_reference_docx.py`
+   (`uv run --script build_reference_docx.py`); never edit the `.docx` by hand.
+2. Run `selftest export`.
+3. Run the template gauntlet: give a `general-purpose` subagent the prompt in
+   `skills/recipe-export/references/template-gauntlet-prompt.md` with its placeholders filled (the
+   corpus is `tests/fixtures/export/` plus copies of a few of your own recipes, never the
+   originals). It renders, criticises against 20 criteria, adjusts the templates and re-renders
+   until nothing fails; then a second subagent checks the final pages without editing. Review its
+   diff before keeping it.
+4. A new hard case (a recipe that came out badly) goes into `tests/fixtures/export/`, synthetic
+   and without personal data.
 
 ## Generalise before committing
 
