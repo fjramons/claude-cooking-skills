@@ -2,6 +2,26 @@
 
 All notable changes to `cooking-skills`. Versions follow [semver](https://semver.org).
 
+## [0.2.2] - 2026-12-09
+
+### recipe-export
+- A recipe without an ingredients or steps heading is still exported as it is, but the result's
+  `warnings` now say so (naming the recipe, in PDF and Word), and the skill tells the user and
+  offers to add the heading to the `.md`.
+- Section headings are also read by their first or last word when they are short: "Instrucciones
+  de elaboración" is the steps (it was printed as a plain section), "Notas de elaboración" the
+  notes; "instrucciones" joins the step headings.
+- Word: a title of four or more words keeps a short last word with the one before it, so it no
+  longer sits alone on the second line ("Roast chicken with lemon / and thyme").
+- Word: no direct formatting left in the folio and the data card: the folio uses the reference's
+  "Footer" style and the cells take their alignment from "Recipe Meta". The header and footer
+  styles carry Word's built-in names (`header`, `footer`) and the ids the running head and the
+  folio refer to (`Header`, `Footer`); before, their ids were lower case and did not match.
+- Tests: the eval case `recipe-export-missing-sections`; a new fixture (Empanada gallega) with
+  headings named that way (two "Ingredientes de…" panels, "Instrucciones de elaboración",
+  "Notas de elaboración"); `selftest export` checks the warning, the heading words, the title's
+  last word and the styles without direct formatting.
+
 ## [0.2.1] - 2026-12-09
 
 ### recipe-export

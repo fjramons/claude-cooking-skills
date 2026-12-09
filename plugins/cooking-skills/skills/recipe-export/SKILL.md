@@ -61,7 +61,11 @@ python3 -I "${CLAUDE_SKILL_DIR}/scripts/export_recipe.py" book "<r1.md>" "<r2.md
 Look at the result: `pdftoppm -r 70 -png -f 1 -l 2 "<out.pdf>" "<scratch>/page"` and read the
 PNGs (the book: cover, contents and one recipe). Check that nothing is cut or overlapping, the
 ingredients and steps are all there, and the pictures sit under their steps. A `warnings` list
-in the result is worth a look (a missing glyph, an image Typst could not read).
+in the result is worth a look (a missing glyph, an image Typst could not read). A warning that
+starts with a recipe's file name says that recipe has no ingredients or steps heading, so its
+list or its method came out without one or unnumbered: tell the user in the report, and offer to
+add the missing heading to the `.md` (`## Ingredientes`, `## Preparación`, or the recipe's
+language), and to export again. Do not change the recipe without their yes: it is their file.
 
 For Word there is no render here unless the office-skills plugin is installed (its
 `office-convert` skill renders .docx); otherwise say the file was not inspected visually. In a

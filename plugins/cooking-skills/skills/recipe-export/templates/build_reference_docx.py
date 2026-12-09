@@ -110,6 +110,8 @@ PARAGRAPH_STYLES = {
     "Image Caption":   ("Normal", SMALL, False, True, MUTED, 2, 10, {}),
     # a book's running head (export_recipe.py): the current recipe's title, as in the PDF
     "Header":          ("Normal", 9, False, True, MUTED, 0, 0, {"align": "right", "line": 1.0}),
+    # the folio (page_number_footer), as in the PDF: centred, small, grey
+    "Footer":          ("Normal", 9, False, False, MUTED, 0, 0, {"align": "center", "line": 1.0}),
     "Captioned Figure": ("Normal", BODY, False, False, INK, 8, 0, {"keep_next": True}),
     # book divider page per folder (export_recipe.py --sections); the contents list it at level 1
     # as the PDF divider: tracked small caps in the accent, a third down the page
@@ -293,7 +295,7 @@ def meta_table_style(doc):
 
 def page_number_footer(section):
     p = section.footer.paragraphs[0] if section.footer.paragraphs else section.footer.add_paragraph()
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.style = "Footer"   # in reference.docx: centred, small, grey; no direct formatting here
     run = p.add_run()
     for kind, text in (("begin", None), (None, " PAGE "), ("end", None)):
         if kind:
@@ -301,8 +303,6 @@ def page_number_footer(section):
         else:
             it = OxmlElement("w:instrText"); it.set(qn("xml:space"), "preserve"); it.text = text
             run._r.append(it)
-    run.font.size = Pt(9)
-    run.font.color.rgb = RGBColor.from_string(MUTED)
 
 
 # ------------------------------------------------------------------ build
@@ -314,9 +314,6 @@ def build(out: Path):
         sec.top_margin, sec.bottom_margin = PAGE["top"], PAGE["bottom"]
         sec.left_margin, sec.right_margin = PAGE["left"], PAGE["right"]
         sec.header_distance, sec.footer_distance, sec.gutter = Mm(12), Mm(12), Mm(0)   # required by the schema
-        # a folio on every page, as in the PDF (a book's cover and contents get their own
-        # section without one: export_recipe.py)
-        page_number_footer(sec)
 
     for name, (base, size, bold, italic, color, before, after, extra) in PARAGRAPH_STYLES.items():
         st = get_style(doc, name, WD_STYLE_TYPE.PARAGRAPH)
@@ -380,6 +377,17 @@ def build(out: Path):
         el = doc.styles[f"TOC {n}"].element
         el.find(qn("w:name")).set(qn("w:val"), f"toc {n}")
         el.attrib.pop(qn("w:customStyle"), None)
+    # Word's own header and footer styles: built-in names "header" / "footer" with the ids
+    # "Header" / "Footer" that the running head (export_recipe.py) and the folio refer to; as
+    # custom styles with lower-case ids, Word would not find them
+    for sid in ("Header", "Footer"):
+        el = doc.styles[sid].element
+        el.set(qn("w:styleId"), sid)
+        el.attrib.pop(qn("w:customStyle"), None)
+    # a folio on every page, as in the PDF (a book's cover and contents get their own section
+    # without one: export_recipe.py), once the "Footer" style it uses exists
+    for sec in doc.sections:
+        page_number_footer(sec)
     meta_table_style(doc)
     serif_in_font_table(doc)
     serif_everywhere(doc)

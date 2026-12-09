@@ -169,11 +169,31 @@ if sec export; then
       b=$(basename "$md" .md)
       res=$(python3 -I "$EXPORT" single "$md" --to both -o "$TMP/exp/$b" | tail -n 1)
       if [[ $res != RESULT_OK* ]]; then ko "export.single" "$b: ${res:0:300}"; allok=0; continue; fi
-      [[ $res == *'"warnings": []'*'"warnings": []'* ]] || { ko "export.no-warnings" "$b: ${res:0:400}"; allok=0; }
+      # the minimal Gazpacho has no headings: its warnings are checked below; the rest has none
+      if [[ $b == Gazpacho ]]; then printf '%s' "$res" > "$TMP/exp/gazpacho-result.txt"
+      else [[ $res == *'"warnings": []'*'"warnings": []'* ]] || { ko "export.no-warnings" "$b: ${res:0:400}"; allok=0; }; fi
       pages=$(printf '%s' "$res" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()[10:]); print([o.get("pages") for o in d["outputs"] if o["format"]=="pdf"][0])')
       [[ $pages == None || $pages -le 3 ]] || { ko "export.pages" "$b: $pages pages"; allok=0; }
     done
     [[ $allok -eq 1 ]] && ok "export.corpus-pdf-and-docx"
+    # a recipe without ingredients or steps headings is exported as it is, with a warning (both
+    # formats) naming the recipe and what is missing, so the skill can tell the user
+    w=$(python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read()[10:]); print(" | ".join(";".join(o["warnings"]) for o in d["outputs"]))' "$TMP/exp/gazpacho-result.txt" 2>&1)
+    [[ $w == *"Gazpacho.md: the ingredient list has no heading"*"Gazpacho.md: no steps section"*" | "*"Gazpacho.md: no steps section"* ]] \
+      && ok "export.missing-sections-warning" || ko "export.missing-sections-warning" "${w:0:400}"
+    # a short heading is read by its first or last word: "Instrucciones de elaboración" is the
+    # steps, "Notas de elaboración" the notes
+    k=$(for h in "Instrucciones de Elaboración" "Notas de elaboración"; do printf '# T\n\n## %s\n\n1. a\n' "$h" \
+        | pandoc -f markdown -t typst -M export-target=typst --lua-filter "$PLUGIN/skills/recipe-export/templates/recipe.lua" 2>/dev/null \
+        | grep -o 'kind: "[a-z]*"' | head -1; done | tr '\n' ' ')
+    [[ $k == 'kind: "steps" kind: "notes" ' ]] && ok "export.section-heading-words" || ko "export.section-heading-words" "$k"
+    # a recipe whose headings are named that way ("Ingredientes de la masa", "Ingredientes del
+    # relleno", "Instrucciones de elaboración", "Notas de elaboración") gets two ingredient
+    # panels, numbered steps and notes
+    k=$(pandoc "$FX/Empanada gallega de atún - Cocina de prueba - 20240501.md" -f markdown -t typst -M export-target=typst \
+        --lua-filter "$PLUGIN/skills/recipe-export/templates/recipe.lua" 2>/dev/null | grep -o 'kind: "[a-z]*"' | tr '\n' ' ')
+    [[ $k == 'kind: "ingredients" kind: "ingredients" kind: "steps" kind: "notes" ' ]] \
+      && ok "export.named-section-headings" || ko "export.named-section-headings" "$k"
     res=$(python3 -I "$EXPORT" single "$FX/Gazpacho.md" --to pdf -o "$TMP/exp/Gazpacho" | tail -n 1)
     [[ $res == RESULT_ERROR*output_exists* ]] && ok "export.no-overwrite" || ko "export.no-overwrite" "${res:0:200}"
     if have pdftotext; then
@@ -209,6 +229,14 @@ if sec export; then
     # the data card is a table (label over value), as in the PDF, not a run-on line
     python3 -c 'import re,sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); t=re.search(r"<w:tbl>.*?</w:tbl>", x, re.S); sys.exit(0 if t and "RecipeMetaLabel" in t.group(0) and "RecipeMeta\"" in t.group(0) and len(re.findall(r"<w:tr\b", t.group(0))) == 1 else 1)' "$docx" \
       && ok "export.docx-meta-card" || ko "export.docx-meta-card" "no one-row data-card table"
+    # no direct formatting: the card's cells take their alignment from "Recipe Meta" (no w:jc),
+    # and the folio uses the reference's "Footer" style (Word's built-in "footer") with no run
+    # formatting
+    python3 -c 'import re,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); x=z.read("word/document.xml").decode(); st=z.read("word/styles.xml").decode(); f="".join(z.read(n).decode() for n in z.namelist() if n.startswith("word/footer")); t=re.search(r"<w:tbl>.*?</w:tbl>", x, re.S).group(0); sys.exit(0 if "<w:jc" not in t and re.search(r"<w:pStyle w:val=\"Footer\" ?/>", f) and "<w:sz" not in f and re.search(r"w:styleId=\"Footer\"><w:name w:val=\"footer\" ?/>", st) and re.search(r"w:styleId=\"Header\"><w:name w:val=\"header\" ?/>", st) else 1)' "$docx" \
+      && ok "export.docx-styles-not-direct" || ko "export.docx-styles-not-direct" "jc in the data card, or folio not in the Footer style"
+    # a long title keeps its short last word with the one before ("…lemon / and thyme")
+    python3 -c 'import sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); sys.exit(0 if "and\u00a0thyme" in x else 1)' "$TMP/exp/Roast chicken with lemon and thyme - Test Kitchen - 20230615.docx" \
+      && ok "export.docx-title-last-word" || ko "export.docx-title-last-word" "no no-break space before the short last word of the title"
     # its columns take the width their content wants while the card fits: the long container
     # ("sartén antiadherente de 24 cm") gets over 40 % of the line, so it stays on one line
     python3 -c 'import re,sys,zipfile; x=zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode(); g=[int(v) for v in re.findall(r"<w:gridCol w:w=\"(\d+)\"", x)]; sys.exit(0 if g and g[-1] / sum(g) > 0.4 else 1)' "$docx" \

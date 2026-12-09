@@ -40,7 +40,7 @@ local SECTION_WORDS = {
   ingredients = { "ingredientes", "ingredients", "ingrédients", "ingredienti", "zutaten" },
   steps = { "pasos", "elaboración", "elaboracion", "preparación", "preparacion", "método",
             "metodo", "modo de preparación", "procedimiento", "method", "steps", "instructions",
-            "directions", "preparation", "préparation" },
+            "directions", "preparation", "préparation", "instrucciones" },
   notes = { "notas", "nota", "notes", "note", "consejos", "trucos", "observaciones", "tips" },
 }
 local SOURCE_PREFIXES = { "vídeo original", "video original", "original video", "receta completa",
@@ -88,6 +88,17 @@ local function section_kind(text)
   local before_colon = t:match("^([^:]+):")
   for kind, words in pairs(SECTION_WORDS) do
     if in_list(t, words) or (before_colon and in_list(norm(before_colon), words)) then return kind end
+  end
+  -- a short heading named by its first or last word: "Instrucciones de elaboración" is the
+  -- steps, "Notas de elaboración" the notes (the first word decides before the last)
+  local words = {}
+  for w in t:gmatch("%S+") do table.insert(words, w) end
+  if #words >= 2 and #words <= 4 then
+    for _, w in ipairs({ words[1], words[#words] }) do
+      for kind, list in pairs(SECTION_WORDS) do
+        if in_list(w, list) then return kind end
+      end
+    end
   end
   return "other"
 end
@@ -198,6 +209,23 @@ local function glue_short_words(inl)
     out:insert(el)
   end
   return out
+end
+
+-- Word has no balanced line breaking for titles: a short last word would sit alone on the
+-- second line ("Roast chicken with lemon and / thyme"). In a title of four or more words, a
+-- no-break space keeps the last word with the one before it, as the PDF's line breaker does.
+local function glue_last_word(inl)
+  local words, last = 0, nil
+  for i, el in ipairs(inl) do
+    if el.t == "Str" and el.text:match("%w") then words = words + 1 end
+    if el.t == "Space" then last = i end
+  end
+  local tail = last and inl[last + 1]
+  if words >= 4 and tail and tail.t == "Str" and (utf8.len(tail.text) or 99) <= 8 then
+    inl = pandoc.Inlines(inl)
+    inl[last] = pandoc.Str("\u{00A0}")
+  end
+  return inl
 end
 
 local function parse_meta(b)
@@ -786,7 +814,7 @@ end
 
 local function to_docx(r)
   local out = pandoc.Blocks({})
-  out:insert(pandoc.Header(1, glue_short_words(r.title)))
+  out:insert(pandoc.Header(1, glue_last_word(glue_short_words(r.title))))
   if #r.source > 0 then
     -- the style is italic already: an *emphasis* inside it would toggle back to roman in Word
     local src = pandoc.Blocks(r.source):walk({ Emph = function(e) return e.content end })
@@ -816,7 +844,9 @@ local function to_docx(r)
       end
       cell:insert(styled("Recipe Meta", { pandoc.Para(p.value) }))
       table.insert(cells, cell)
-      table.insert(aligns, pandoc.AlignLeft)
+      -- default alignment: pandoc then writes no w:jc into each cell and the "Recipe Meta" style
+      -- (left) decides, instead of direct formatting
+      table.insert(aligns, pandoc.AlignDefault)
       -- widths in units of about 4 pt: a value's character counts 1.2, a label's 1.6 (tracked
       -- small caps, so it never breaks)
       table.insert(labels, (utf8.len(p.key and stringify(p.key) or "") or 0) * 1.6)
@@ -903,11 +933,39 @@ end
 
 local DOCX_REGIONS = { es = "es-ES", en = "en-GB", fr = "fr-FR", it = "it-IT", pt = "pt-PT", de = "de-DE" }
 
+-- A recipe without its usual sections is still exported, as it is; but the user should know
+-- why the result has no ingredient heading or no numbered steps, so the exporter can say so.
+-- The messages go to stderr with a fixed prefix (export_recipe.py collects them as warnings).
+local WARNING_PREFIX = "recipe-export warning: "
+local function warn_missing_sections(r)
+  local ingredients, titled, steps = false, false, false
+  for _, s in ipairs(r.sections) do
+    if s.kind == "ingredients" then
+      ingredients = true
+      if s.title then titled = true end
+    elseif s.kind == "steps" then
+      steps = true
+    end
+  end
+  if not ingredients then
+    io.stderr:write(WARNING_PREFIX .. "no ingredients section (a heading such as "
+      .. "'## Ingredientes' over a list): nothing is set as an ingredient list\n")
+  elseif not titled then
+    io.stderr:write(WARNING_PREFIX .. "the ingredient list has no heading (such as "
+      .. "'## Ingredientes'): it is printed without one\n")
+  end
+  if not steps then
+    io.stderr:write(WARNING_PREFIX .. "no steps section (a heading such as "
+      .. "'## Preparación' over a numbered list): the method is printed as plain, unnumbered text\n")
+  end
+end
+
 function Pandoc(doc)
   local target = doc.meta["export-target"] and stringify(doc.meta["export-target"]) or "typst"
   local dir = doc.meta["recipe-dir"] and stringify(doc.meta["recipe-dir"]) or ""
   doc.blocks = trailing_breaks(spaced_dashes(keep_data_lines(absolute_images(doc.blocks, dir))))
   local r = parse(doc)
+  warn_missing_sections(r)
   local meta = doc.meta
   meta["recipe-title"] = pandoc.MetaInlines(r.title)
   meta["recipe-lang"] = pandoc.MetaString(r.lang)

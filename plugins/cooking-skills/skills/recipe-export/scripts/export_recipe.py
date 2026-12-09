@@ -109,7 +109,12 @@ def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
 
 
 # ------------------------------------------------------------------ pandoc per recipe
-def pandoc_recipe(md: Path, target: str, templates: Path, lang: str) -> str:
+RECIPE_WARNING = "recipe-export warning: "   # recipe.lua's prefix on stderr
+
+
+def pandoc_recipe(md: Path, target: str, templates: Path, lang: str, warnings: list) -> str:
+    """One recipe through the filter; the filter's warnings (a missing ingredients or steps
+    section) are added to warnings, with the recipe's file name in front."""
     cmd = ["pandoc", str(md), "-f", "markdown", "--lua-filter", str(templates / "recipe.lua"),
            "-M", f"export-target={target}", "-M", f"recipe-dir={md.parent.resolve()}",
            "-M", f"fallback-title={md.stem.split(' - ')[0]}",
@@ -119,6 +124,8 @@ def pandoc_recipe(md: Path, target: str, templates: Path, lang: str) -> str:
     p = run(cmd)
     if p.returncode != 0:
         fail("pandoc_failed", p.stderr, recipe=str(md))
+    warnings += [f"{md.name}: {l[len(RECIPE_WARNING):]}" for l in p.stderr.splitlines()
+                 if l.startswith(RECIPE_WARNING)]
     return p.stdout
 
 
@@ -134,9 +141,9 @@ def typst_str(s: str) -> str:
 # ------------------------------------------------------------------ PDF
 def build_pdf(recipes: list[Path], out: Path, mode: str, templates: Path, lang: str,
               title: str, subtitle: str, sections: bool, work: Path) -> dict:
-    frags, langs = [], []
+    frags, langs, recipe_warnings = [], [], []
     for md in recipes:
-        f = pandoc_recipe(md, "typst", templates, lang)
+        f = pandoc_recipe(md, "typst", templates, lang, recipe_warnings)
         frags.append((md, f))
         langs.append(fragment_lang(f) or lang or "es")
     book_lang = lang or max(set(langs), key=langs.count)
@@ -160,7 +167,7 @@ def build_pdf(recipes: list[Path], out: Path, mode: str, templates: Path, lang: 
     if fonts.is_dir():
         cmd += ["--font-path", str(fonts.resolve())]
     p = run(cmd + [str(main), str(out)])
-    warnings = [l for l in p.stderr.splitlines() if l.startswith("warning")]
+    warnings = recipe_warnings + [l for l in p.stderr.splitlines() if l.startswith("warning")]
     if p.returncode != 0:
         fail("typst_failed", p.stderr, main=str(main))
     return {"path": str(out), "format": "pdf", "pages": pdf_pages(out), "lang": book_lang,
@@ -428,7 +435,8 @@ def fix_content_types(docx: Path) -> bool:
 
 def build_docx(recipes: list[Path], out: Path, mode: str, templates: Path, lang: str,
                title: str, subtitle: str, sections: bool, work: Path) -> dict:
-    docs = [json.loads(pandoc_recipe(md, "docx", templates, lang)) for md in recipes]
+    recipe_warnings = []
+    docs = [json.loads(pandoc_recipe(md, "docx", templates, lang, recipe_warnings)) for md in recipes]
     langs = []
     for d in docs:
         rl = d.get("meta", {}).get("recipe-lang", {})
@@ -491,7 +499,7 @@ def build_docx(recipes: list[Path], out: Path, mode: str, templates: Path, lang:
     p = run(cmd)
     if p.returncode != 0:
         fail("pandoc_failed", p.stderr)
-    warnings = [l for l in p.stderr.splitlines() if l.strip()]
+    warnings = recipe_warnings + [l for l in p.stderr.splitlines() if l.strip()]
     fix_content_types(out)
     if not finish_docx(out, mode, toc, sections) and mode == "book":
         warnings.append("contents field not found: it stays empty until Word updates fields")
