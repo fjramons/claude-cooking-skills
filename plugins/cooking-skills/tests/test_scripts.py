@@ -92,6 +92,10 @@ for text, kind, code in (
         ("ERROR: [vimeo] 1: The web client only works when logged-in. Use --cookies", "login_required", 3),
         ("ERROR: [youtube] x: Sign in to confirm you're not a bot", "login_required", 3),
         ("ERROR: [Instagram] x: Instagram sent an empty media response.", "login_required", 3),
+        ("ERROR: [TikTok] 7: Your IP address is blocked from accessing this post", "blocked", 3),
+        ("ERROR: [youtube] x: The uploader has not made this video available in your country", "blocked", 3),
+        ("ERROR: [dailymotion] x: This video is not available from your location due to geo restriction",
+         "blocked", 3),
         ("ERROR: Unsupported URL: https://example.org/receta", "unsupported_url", 1),
         ("ERROR: [youtube] x: This video is unavailable", "unavailable", 1),
         ("ERROR: [vimeo] 1: Unable to download webpage: HTTP Error 404: Not Found", "unavailable", 1)):

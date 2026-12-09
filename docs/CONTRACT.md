@@ -26,9 +26,9 @@ plugins/cooking-skills/
   `[<script>] ERROR:`, warnings with `[<script>] WARNING:`. Scripts never translate: Claude relays
   them in the user's language.
 - **Machine-readable results:** one final line `RESULT_OK {json}` or `RESULT_ERROR {json}`
-  (`"error"`: `login_required`, `unsupported_url`, `unavailable`, `network`, `no_media`, `failed`),
+  (`"error"`: `login_required`, `blocked`, `unsupported_url`, `unavailable`, `network`, `no_media`, `failed`),
   and `STATUS ok|degraded|missing` for environment checks. Exit codes: 0 ok, 1 degraded/failed,
-  2 usage error, 3 needs the user (e.g. a login), 5 tool missing.
+  2 usage error, 3 needs the user (a login, or an IP or geo block), 5 tool missing.
 - **Python ≥ 3.9** (macOS system Python) with the standard library for everything that runs with
   `python3 -I`; `from __future__ import annotations` when using `X | None`. Scripts set
   `sys.dont_write_bytecode = True`: **nothing writes inside the plugin folder** at run time.

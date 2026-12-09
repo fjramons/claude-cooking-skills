@@ -2,7 +2,15 @@
 
 All notable changes to `cooking-skills`. Versions follow [semver](https://semver.org).
 
-## [0.1.0] - unreleased
+## [0.1.1] - 2026-12-09
+
+### video-recipe
+- New error `blocked` (exit code 3) for IP blocks and geo restrictions, e.g. TikTok's "Your IP
+  address is blocked from accessing this post", which used to be a generic `failed` (and a geo
+  restriction an `unavailable`). The skill says it is not its fault and offers approved cookies or
+  another network instead of retrying on its own. Documented in `references/sources.md`.
+
+## [0.1.0] - 2026-12-09
 
 ### video-recipe
 - First version, from a personal YouTube-only skill. Same five steps (collect, enrich, write,

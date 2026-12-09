@@ -69,6 +69,13 @@ some TikTok and Vimeo videos) only answer with a session. Do not pass cookies on
   `cooking-config set YTDLP_COOKIES_FROM_BROWSER …`. Never ask for passwords. If they say no, stop
   or work from what the page shows publicly, and say so.
 
+**Blocked** (exit code 3, `"error": "blocked"`). The video exists, but the site refuses this
+network: an IP block ("Your IP address is blocked", common on TikTok and often temporary) or a
+geo restriction. It is not a fault of the skill, so say that plainly. Offer two ways out and let
+the user choose: retry with browser cookies under the same rules as a login (a session sometimes
+gets through), or retry later or from another network (another connection, a VPN). Do not loop
+retrying on your own: repeated requests can prolong a block.
+
 **No subtitles** (`"needs_asr": true`). Get the audio, then transcribe it:
 
 ```bash

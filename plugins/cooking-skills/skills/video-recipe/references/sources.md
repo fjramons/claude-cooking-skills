@@ -15,7 +15,7 @@ treat this as a starting point, not a promise.
 |---|---|---|---|---|---|---|
 | YouTube (watch, youtu.be) | yes | manual or automatic (`-orig`) in almost every video | yes, often with ingredients | yes (pinned / by the channel) | yes | The reference case. Needs `deno` for full support. "Sign in to confirm you're not a bot" = login_required. |
 | YouTube Shorts | yes | as YouTube | yes | yes | yes | Same extractor; `/shorts/ID` URLs work as they are. |
-| TikTok | yes | rarely | yes, often the full recipe | sometimes | yes | Usually needs speech recognition; many videos are music only with text on screen. |
+| TikTok | yes | rarely | yes, often the full recipe | sometimes | yes | Usually needs speech recognition; many videos are music only with text on screen. Sometimes "Your IP address is blocked from accessing this post" (`blocked`), even for a video that worked hours before. |
 | Facebook (page videos) | some | no | short | no | yes | Many posts answer "No video found" without a login. |
 | Instagram (reels, posts) | rarely | no | yes | no | yes | Usually "empty media response" without a login: needs approved cookies. |
 | Vimeo | rarely | sometimes | yes | no | yes | Most videos now answer "The web client only works when logged-in". Embed-only videos need the URL of the page that embeds them. |
